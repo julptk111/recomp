@@ -13,7 +13,6 @@
 //   off              no guard.
 // Each read is timed; memguard_overlap_ns tells how much of a time window a read covered (the hitch lines).
 #include <unistd.h>
-#include <malloc.h>
 
 #include <algorithm>
 #include <atomic>
@@ -126,14 +125,12 @@ void start_memory_guard() {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2500));
             if (low_ram_start && !startup_done) {
-                // Return already-freed allocator pages during the expensive first-load phase.
-                const int released = malloc_trim(0);
                 const uint64_t elapsed = monotonic_ns() - started;
                 if (elapsed >= uint64_t(start_seconds) * 1000000000ull) {
                     limit = final_limit;
                     startup_done = true;
-                    log("memory: Low-RAM start complete after %d s; limit raised to %.2f GB (85%% RAM), malloc_trim=%d",
-                        start_seconds, double(limit) / double(1ull << 30), released);
+                    log("memory: Low-RAM start complete after %d s; limit raised to %.2f GB (85%% RAM)",
+                        start_seconds, double(limit) / double(1ull << 30));
                 }
             }
             if (mode == "ab" && ticks && ticks % 16 == 0) {
