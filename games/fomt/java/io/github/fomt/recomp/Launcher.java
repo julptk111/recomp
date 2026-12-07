@@ -716,7 +716,7 @@ public class Launcher extends Activity {
     }
 
     static final String[] KNOWN_BUILDS = {
-        "5CE05588B1D56EC0"   // Story of Seasons: Friends of Mineral Town 1.0.0
+        "9587AA1DA8220111"   // Detected FoMT base-game main build ID
     };
 
     String wrongBuild() {
