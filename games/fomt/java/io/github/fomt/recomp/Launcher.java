@@ -2631,7 +2631,6 @@ public class Launcher extends Activity {
         if (rootFrame == null) {
             startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
             overridePendingTransition(0, 0);
-            finish(); // Release launcher UI and wallpaper bitmap before native startup.
             return;
         }
         if (launchOverlay != null) rootFrame.removeView(launchOverlay);
@@ -2643,7 +2642,6 @@ public class Launcher extends Activity {
             public void run() {
                 startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
                 overridePendingTransition(0, 0);
-                finish(); // Release launcher views and bitmaps so they do not compete with the game for RAM.
             }
         });
     }
@@ -2657,12 +2655,7 @@ public class Launcher extends Activity {
 
         boolean folderReady = hasData() && wrongBuild() == null;
 
-        // The unpacked folder takes priority over the original NSP/XCI selection.
-        if (folderReady) {
-            launchGameWithTransition();
-            return;
-        }
-
+        // Direct launch is the known-working path; use the unpacked folder only as fallback.
         if (gameUri() != null && gameReadable() && hasKeys()) {
             OT2Views.showMessageDialog(this,
                     t("Iniciar Story of Seasons", "Launch Story of Seasons"),
@@ -2685,6 +2678,10 @@ public class Launcher extends Activity {
             return;
         }
 
+        if (folderReady) {
+            launchGameWithTransition();
+            return;
+        }
         if (gameUri() != null) {
             if (!gameReadable()) pick(PICK_GAME, "*/*", false);
             else if (!hasKeys()) pick(PICK_KEYS, "*/*", true);
