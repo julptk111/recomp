@@ -1732,8 +1732,8 @@ public class Launcher extends Activity {
         }
         addActionRow(list,
                 t("Exportar registros", "Export Debug Logs"),
-                t("Guarda logcat y nx.log en Descargas/fomt-log.txt",
-                        "Saves logcat and nx.log to Download/fomt-log.txt"),
+                t("Exporta logcat completo, memoria, GPU, nx.log y crash.txt",
+                        "Exports full logcat, memory, GPU, nx.log and crash.txt"),
                 t("EXPORTAR", "EXPORT"),
                 new View.OnClickListener() {
                     @Override
