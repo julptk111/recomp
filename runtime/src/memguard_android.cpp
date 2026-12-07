@@ -1,4 +1,4 @@
-// Memory guard (Android): process memory is sampled every 2.5 s and logged every 30 s.
+// Android memory guard: sample every 100 ms for the first 5 s, then every 2.5 s; persist early samples.
 // The low-RAM profile uses a 60% startup ceiling and keeps the 60% limit when Android
 // reports at least 512 MB available. Without it, the limit is NX_MEM_LIMIT_GB or 60% of RAM.
 //
@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -116,7 +117,14 @@ void start_memory_guard() {
     log("memory: guard at %.1f GB (the phone has %.1f GB), source %s%s",
         double(startup_limit) / double(1ull << 30), ram, mode.c_str(),
         low_ram_start ? " (Low-RAM start enabled)" : "");
-    std::thread([startup_limit, final_limit, start_seconds, low_ram_start, mode] {
+    const std::string sample_path = data_root() + "/memory-boot.csv";
+    std::thread([startup_limit, final_limit, start_seconds, low_ram_start, mode, sample_path] {
+        FILE* sample_file = std::fopen(sample_path.c_str(), "w");
+        if (sample_file) {
+            std::fprintf(sample_file, "elapsed_ms,resident_mb,VmSize_mb,VmRSS_mb,RssAnon_mb,RssFile_mb,VmSwap_mb,MemAvailable_mb,SwapFree_mb\\n");
+            std::fflush(sample_file);
+            ::fsync(::fileno(sample_file));
+        }
         uint64_t ticks = 0, peak = 0, read_ns = 0, read_max = 0;
         uint64_t limit = startup_limit;
         const uint64_t started = monotonic_ns();
@@ -124,7 +132,9 @@ void start_memory_guard() {
         bool smaps = mode == "smaps" || mode == "ab";
         bool waiting_for_headroom = false;
         for (;;) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+            const uint64_t before_sample = monotonic_ns() - started;
+            const bool rapid_sample = before_sample < 5'000'000'000ull;
+            std::this_thread::sleep_for(std::chrono::milliseconds(rapid_sample ? 100 : 2500));
             if (low_ram_start && !startup_done) {
                 const uint64_t elapsed = monotonic_ns() - started;
                 if (elapsed >= uint64_t(start_seconds) * 1000000000ull) {
@@ -154,16 +164,35 @@ void start_memory_guard() {
             read_ns += t1 - t0, read_max = std::max(read_max, t1 - t0);
             if (f > peak) peak = f;
             ++ticks;
+            const uint64_t elapsed_ns = t1 - started;
+            const uint64_t vm_size_sample = kb_field("/proc/self/status", "VmSize:") >> 10;
+            const uint64_t vm_rss_sample = kb_field("/proc/self/status", "VmRSS:") >> 10;
+            const uint64_t anon_sample = kb_field("/proc/self/status", "RssAnon:") >> 10;
+            const uint64_t file_sample = kb_field("/proc/self/status", "RssFile:") >> 10;
+            const uint64_t swap_sample = kb_field("/proc/self/status", "VmSwap:") >> 10;
+            const uint64_t available_sample = kb_field("/proc/meminfo", "MemAvailable:") >> 10;
+            const uint64_t swap_free_sample = kb_field("/proc/meminfo", "SwapFree:") >> 10;
+            if (sample_file && elapsed_ns <= 5'000'000'000ull) {
+                std::fprintf(sample_file, "%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%llu\\n",
+                    (unsigned long long)(elapsed_ns / 1'000'000ull),
+                    double(f) / 1048576.0,
+                    (unsigned long long)vm_size_sample, (unsigned long long)vm_rss_sample,
+                    (unsigned long long)anon_sample, (unsigned long long)file_sample,
+                    (unsigned long long)swap_sample, (unsigned long long)available_sample,
+                    (unsigned long long)swap_free_sample);
+                std::fflush(sample_file);
+                ::fsync(::fileno(sample_file));
+            }
             // During Low-RAM startup, log every 2.5 s so a short boot failure still
             // leaves a useful memory timeline in nx.log. After startup, keep 30 s cadence.
             if ((low_ram_start && monotonic_ns() - started < uint64_t(start_seconds) * 1000000000ull) || ticks % 12 == 0) {
-                const uint64_t vm_size = kb_field("/proc/self/status", "VmSize:") >> 10;
-                const uint64_t vm_rss = kb_field("/proc/self/status", "VmRSS:") >> 10;
-                const uint64_t anon = kb_field("/proc/self/status", "RssAnon:") >> 10;
-                const uint64_t file = kb_field("/proc/self/status", "RssFile:") >> 10;
-                const uint64_t swapped = kb_field("/proc/self/status", "VmSwap:") >> 10;
-                const uint64_t available = kb_field("/proc/meminfo", "MemAvailable:") >> 10;
-                const uint64_t swap_free = kb_field("/proc/meminfo", "SwapFree:") >> 10;
+                const uint64_t vm_size = vm_size_sample;
+                const uint64_t vm_rss = vm_rss_sample;
+                const uint64_t anon = anon_sample;
+                const uint64_t file = file_sample;
+                const uint64_t swapped = swap_sample;
+                const uint64_t available = available_sample;
+                const uint64_t swap_free = swap_free_sample;
                 log("memory: %.2f GB %s (peak %.2f GB, limit %.2f GB), read %.2f ms",
                     double(f) / double(1ull << 30), smaps ? "Pss (smaps)" : "resident (statm)",
                     double(peak) / double(1ull << 30), double(limit) / double(1ull << 30),
@@ -179,6 +208,14 @@ void start_memory_guard() {
                 log("memory: %.2f GB is over the %.2f GB limit%s: stopping",
                     double(f) / double(1ull << 30), double(limit) / double(1ull << 30),
                     low_ram_start && !startup_done ? " (Low-RAM startup)" : "");
+                if (sample_file) {
+                    std::fprintf(sample_file, "# guard_exit,%.2f GB over %.2f GB\\n",
+                        double(f) / double(1ull << 30), double(limit) / double(1ull << 30));
+                    std::fflush(sample_file);
+                    ::fsync(::fileno(sample_file));
+                    std::fclose(sample_file);
+                    sample_file = nullptr;
+                }
                 _exit(3);
             }
         }
