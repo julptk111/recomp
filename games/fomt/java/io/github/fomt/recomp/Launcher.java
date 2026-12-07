@@ -1519,6 +1519,15 @@ public class Launcher extends Activity {
                     @Override
                     public void onPick(int index) { applyQuickProfile(index); }
                 });
+        addActionRow(list,
+                t("Hemat RAM: maksimal", "Maximum RAM Saver"),
+                t("Gráficos medios, inicio con poca RAM y límite de 256 MB para imágenes GPU inactivas.",
+                        "Medium graphics, low-RAM startup and a 256 MB budget for idle GPU images."),
+                t("APLICAR", "APPLY"),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) { applyMaxRamProfile(); }
+                }, null, null, true);
         tagSubTabFrom(list, speedStart, 0);
 
         for (Option o : options) {
@@ -1979,6 +1988,22 @@ public class Launcher extends Activity {
                 return;
             }
         }
+    }
+
+    private void applyMaxRamProfile() {
+        setOptValue("GRAPHICS", "medium");
+        setOptValue("NX_FPS_CAP", "30");
+        setOptValue("NX_LOW_RAM_START", "1");
+        save();
+
+        File configFile = new File(dataDir(), "config.txt");
+        Map<String, String> saved = readConfig(configFile);
+        saved.put("NX_IMAGE_VRAM_MB", "256");
+        writeConfig(configFile, saved);
+
+        syncOptionViews();
+        Toast.makeText(this, t("Perfil Hemat RAM: maksimal aplicado",
+                "Maximum RAM Saver profile applied"), Toast.LENGTH_LONG).show();
     }
 
     private void applyQuickProfile(int idx) {
