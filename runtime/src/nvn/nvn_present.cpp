@@ -407,6 +407,7 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     }
     // The set is cached per (descriptor epoch, view, upload buffer) while dynamic UBO offsets change per frame.
     Upload ubo = upload_alloc(kOverlayBytes, 256);
+    if (!ubo) return false;
     if (count) {
         std::memset(ubo.ptr, 0, kOverlayBytes);
         std::memcpy(static_cast<uint8_t*>(ubo.ptr) + 16 * kOverlayMax, kFont, sizeof kFont);
