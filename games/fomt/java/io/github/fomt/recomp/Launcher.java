@@ -2630,6 +2630,8 @@ public class Launcher extends Activity {
         save();
         if (rootFrame == null) {
             startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
+            overridePendingTransition(0, 0);
+            finish(); // Release launcher UI and wallpaper bitmap before native startup.
             return;
         }
         if (launchOverlay != null) rootFrame.removeView(launchOverlay);
@@ -2641,6 +2643,7 @@ public class Launcher extends Activity {
             public void run() {
                 startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
                 overridePendingTransition(0, 0);
+                finish(); // Release launcher views and bitmaps so they do not compete with the game for RAM.
             }
         });
     }
@@ -2653,6 +2656,12 @@ public class Launcher extends Activity {
         }
 
         boolean folderReady = hasData() && wrongBuild() == null;
+
+        // The unpacked folder takes priority over the original NSP/XCI selection.
+        if (folderReady) {
+            launchGameWithTransition();
+            return;
+        }
 
         if (gameUri() != null && gameReadable() && hasKeys()) {
             OT2Views.showMessageDialog(this,
@@ -2676,10 +2685,6 @@ public class Launcher extends Activity {
             return;
         }
 
-        if (folderReady) {
-            launchGameWithTransition();
-            return;
-        }
         if (gameUri() != null) {
             if (!gameReadable()) pick(PICK_GAME, "*/*", false);
             else if (!hasKeys()) pick(PICK_KEYS, "*/*", true);
@@ -2925,15 +2930,15 @@ public class Launcher extends Activity {
             body = t("Selecciona tu archivo .nsp o .xci (Story of Seasons: Friends of Mineral Town) y prod.keys.",
                     "Pick your Story of Seasons: Friends of Mineral Town .nsp or .xci file and prod.keys.");
             playLabel = t("ELEGIR JUEGO", "CHOOSE GAME");
-        } else if (gameUri() != null && gameReadable() && hasKeys()) {
-            title = t("LISTO PARA JUGAR", "READY TO PLAY");
-            body = t("Puedes ejecutar el archivo directamente o extraerlo a la carpeta SOS FOMT.",
-                    "Run directly from the selected file or unpack it into the SOS FOMT folder.");
-            playLabel = t("ELEGIR MODO  ▶", "CHOOSE MODE  ▶");
         } else if (folderReady) {
             title = t("LISTO PARA JUGAR", "READY TO PLAY");
             body = cleanReadySummary();
             playLabel = t("JUGAR  ▶", "PLAY  ▶");
+        } else if (gameUri() != null && gameReadable() && hasKeys()) {
+            title = t("LISTO PARA JUGAR", "READY TO PLAY");
+            body = t("Puedes ejecutar el archivo directamente o extraerlo a la carpeta SOS FOMT.",
+                    "Run the game directly from the selected file or unpack it into the SOS FOMT folder.");
+            playLabel = t("ELEGIR MODO  ▶", "CHOOSE MODE  ▶");
         } else if (wrongBuild() != null) {
             warn = true;
             title = t("VERSIÓN NO COMPATIBLE", "WRONG GAME VERSION");
