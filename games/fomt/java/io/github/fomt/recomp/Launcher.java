@@ -3331,61 +3331,109 @@ public class Launcher extends Activity {
 
     // ---- Debug Logs Export ----
 
+    private void appendCommand(StringBuilder sb, String title, String[] command) {
+        sb.append("\\n=== ").append(title).append(" ===\\n");
+        Process process = null;
+        try {
+            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            try (BufferedReader br = new BufferedReader(
+                    new java.io.InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\\n');
+            }
+            int code = process.waitFor();
+            sb.append("[exit code: ").append(code).append("]\\n");
+        } catch (Exception e) {
+            sb.append("[capture error: ").append(e.toString()).append("]\\n");
+            if (process != null) process.destroy();
+        }
+    }
+
+    private void appendLogFile(StringBuilder sb, String title, File file, long maxBytes) {
+        sb.append("\\n=== ").append(title).append(" ===\\n");
+        if (!file.exists()) {
+            sb.append("[not found: ").append(file.getAbsolutePath()).append("]\\n");
+            return;
+        }
+        sb.append("[path: ").append(file.getAbsolutePath())
+                .append(", size: ").append(file.length()).append(" bytes]\\n");
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            long length = file.length();
+            long skip = Math.max(0L, length - maxBytes);
+            while (skip > 0) {
+                long n = in.skip(skip);
+                if (n <= 0) break;
+                skip -= n;
+            }
+            if (length > maxBytes) {
+                sb.append("[truncated: showing last ").append(maxBytes).append(" bytes]\\n");
+            }
+            try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(in))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\\n');
+            }
+        } catch (Exception e) {
+            sb.append("[read error: ").append(e.toString()).append("]\\n");
+        }
+    }
+
     void exportLogs() {
         try {
             File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (!dl.exists()) dl.mkdirs();
             File out = new File(dl, "fomt-log.txt");
-            StringBuilder sb = new StringBuilder();
-            sb.append("=== Story of Seasons: Friends of Mineral Town Recomp Log Export ===\n");
-            sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n");
-            if (!detectedGpuName.isEmpty()) sb.append("GPU: ").append(detectedGpuName).append("\n");
-            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-            sb.append("Date: ").append(new java.util.Date().toString()).append("\n\n");
+            StringBuilder sb = new StringBuilder(256 * 1024);
+            sb.append("=== Story of Seasons: Friends of Mineral Town Recomp FULL Diagnostic Export ===\\n");
+            sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append('\\n');
+            sb.append("Brand/product/device: ").append(Build.BRAND).append("/")
+                    .append(Build.PRODUCT).append("/").append(Build.DEVICE).append('\\n');
+            sb.append("Hardware: ").append(Build.HARDWARE).append(" | Board: ").append(Build.BOARD)
+                    .append(" | ABI: ").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append('\\n');
+            if (!detectedGpuName.isEmpty()) sb.append("Detected GPU: ").append(detectedGpuName).append('\\n');
+            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n");
+            sb.append("App: ").append(getPackageName()).append(" | PID: ").append(android.os.Process.myPid()).append('\\n');
+            sb.append("Date: ").append(new java.util.Date().toString()).append('\\n');
+            sb.append("Data directory: ").append(dataDir().getAbsolutePath()).append('\\n');
+            sb.append("Note: system memory and dumpsys sections are captured at export time, after returning to launcher.\\n");
 
-            try {
-                Process p = Runtime.getRuntime().exec(new String[] {"logcat", "-d", "-t", "500"});
-                try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line).append("\n");
-                }
-            } catch (Exception e) {
-                sb.append("logcat capture error: ").append(e.getMessage()).append("\n");
-            }
+            appendCommand(sb, "LOGCAT ALL BUFFERS (last 20000 lines)", new String[] {
+                    "logcat", "-b", "all", "-d", "-v", "threadtime", "-t", "20000"
+            });
+            appendCommand(sb, "APP PROCESS MEMORY (dumpsys meminfo)", new String[] {
+                    "dumpsys", "meminfo", getPackageName()
+            });
+            appendCommand(sb, "SYSTEM MEMORY (proc/meminfo)", new String[] {"cat", "/proc/meminfo"});
+            appendCommand(sb, "SWAP AND ZRAM (proc/swaps)", new String[] {"cat", "/proc/swaps"});
+            appendCommand(sb, "MEMORY PRESSURE (proc/pressure/memory)", new String[] {
+                    "cat", "/proc/pressure/memory"
+            });
+            appendCommand(sb, "ANDROID BUILD PROPERTIES", new String[] {
+                    "sh", "-c", "getprop ro.hardware; getprop ro.board.platform; getprop ro.product.cpu.abi; getprop ro.build.fingerprint"
+            });
+            appendCommand(sb, "GPU KGSL STATUS", new String[] {
+                    "sh", "-c", "for f in /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/kgsl/kgsl-3d0/gpuclk /sys/class/kgsl/kgsl-3d0/max_gpuclk; do echo --- $f; cat $f 2>&1; done"
+            });
 
-            File nxLog = new File(dataDir(), "nx.log");
-            if (nxLog.exists()) {
-                sb.append("\n=== nx.log ===\n");
-                try (BufferedReader br = new BufferedReader(new FileReader(nxLog))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line).append("\n");
-                }
-            }
-
-            File nxLogPrev = new File(dataDir(), "nx.log.prev");
-            if (nxLogPrev.exists()) {
-                sb.append("\n=== nx.log.prev ===\n");
-                try (BufferedReader br = new BufferedReader(new FileReader(nxLogPrev))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line).append("\n");
-                }
-            }
+            appendLogFile(sb, "nx.log (last 2 MiB)", new File(dataDir(), "nx.log"), 2L * 1024L * 1024L);
+            appendLogFile(sb, "nx.log.prev (last 2 MiB)", new File(dataDir(), "nx.log.prev"), 2L * 1024L * 1024L);
+            appendLogFile(sb, "crash.txt (last 2 MiB)", new File(dataDir(), "crash.txt"), 2L * 1024L * 1024L);
+            appendLogFile(sb, "config.txt", new File(dataDir(), "config.txt"), 256L * 1024L);
 
             try (FileWriter fw = new FileWriter(out)) {
                 fw.write(sb.toString());
             }
 
-            Toast.makeText(this, t("Registros exportados a Download/fomt-log.txt",
-                    "Logs exported to Download/fomt-log.txt"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, t("Registros completos exportados a Download/fomt-log.txt",
+                    "Full diagnostic logs exported to Download/fomt-log.txt"), Toast.LENGTH_LONG).show();
 
             Uri logUri = Uri.parse("content://" + getPackageName() + ".logprovider" + out.getAbsolutePath());
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("text/plain");
             share.putExtra(Intent.EXTRA_STREAM, logUri);
-            share.putExtra(Intent.EXTRA_SUBJECT, "Story of Seasons: Friends of Mineral Town Debug Log");
+            share.putExtra(Intent.EXTRA_SUBJECT, "Story of Seasons: Friends of Mineral Town Full Diagnostic Log");
             share.setClipData(ClipData.newRawUri("Log", logUri));
             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(share, t("Compartir archivo de registros", "Share log file")));
+            startActivity(Intent.createChooser(share, t("Compartir archivo de registros", "Share diagnostic log")));
         } catch (Exception e) {
             Toast.makeText(this, t("Error al exportar registros: " + e.getMessage(),
                     "Error exporting logs: " + e.getMessage()), Toast.LENGTH_LONG).show();
