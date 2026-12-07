@@ -1,0 +1,45 @@
+name: Build FoMT Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
+
+      - name: Build FoMT NCE APK
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          VULKAN_SDK: /usr
+        run: |
+          bash android/build_apk.sh --game fomt --nce
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fomt-low-ram-start
+          path: private/fomt/apk_nce/fomt.apk
+          if-no-files-found: error
+          retention-days: 14
