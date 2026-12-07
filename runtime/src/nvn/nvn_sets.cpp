@@ -645,6 +645,7 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
         return {u.buffer, u.offset, n};
     }
     Upload u = upload_alloc(n, 256);
+    if (!u) return {};
     std::memset(u.ptr, 0, n);
     if (bytes && size) std::memcpy(u.ptr, bytes, size);
     // Only what a compute shader may have written goes back. Host scratch data came here too and was "written back"
@@ -838,6 +839,7 @@ TexelViewResult texel_buffer_view(VkCommandBuffer cb, uint64_t texture, const Im
         uint64_t al = std::max<uint64_t>(lim.min_align, 256);
         uint64_t padded = std::max<uint64_t>((copy_size + 15) & ~15ull, elem_bytes);
         Upload u = upload_alloc(padded, al);
+        if (!u) return dummy_texel_view(fmt);
         std::memset(u.ptr, 0, padded);
         std::memcpy(u.ptr, ptr, copy_size);
         if (storage) g_write_backs.push_back({u.ptr, const_cast<uint8_t*>(ptr), copy_size});
@@ -2484,6 +2486,7 @@ Upload zero_stream() {
         return s_cached_zero_stream;
     }
     Upload z = upload_alloc(64, 16);
+    if (!z) return {};
     std::memset(z.ptr, 0, 64);
     return z;
 }
