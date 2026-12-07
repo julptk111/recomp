@@ -3101,6 +3101,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                     q_type = VK_INDEX_TYPE_UINT16;
                 } else {
                     q_up = upload_alloc(uint64_t(out_indices) * sizeof(uint32_t), 16);
+                    if (!q_up) return;
                     auto* dst = reinterpret_cast<uint32_t*>(q_up.ptr);
                     for (uint32_t q = 0; q < num_quads; q++) {
                         if (mode == 7) {
@@ -3133,6 +3134,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                     return reinterpret_cast<const uint32_t*>(src)[idx];
                 };
                 q_up = upload_alloc(uint64_t(out_indices) * sizeof(uint32_t), 16);
+                if (!q_up) return;
                 auto* dst = reinterpret_cast<uint32_t*>(q_up.ptr);
                 for (uint32_t q = 0; q < num_quads; q++) {
                     if (mode == 7) {
@@ -3330,6 +3332,7 @@ void linear_targets_write_back(VkCommandBuffer cb) {  // before the submit ends,
     for (const Copy& c : todo) {
         const uint64_t size = uint64_t(c.tx->stride) * (c.tx->height - 1) + uint64_t(c.tx->width) * c.texel;
         Upload up = upload_alloc(size, 16);
+        if (!up) continue;
         VkBufferImageCopy r{};
         r.bufferOffset = up.offset;
         r.bufferRowLength = c.tx->stride / c.texel;
