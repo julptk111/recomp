@@ -810,6 +810,12 @@ public class Launcher extends Activity {
         super.onPause();
         hasPausedOnce = true;
         if (bgView != null) bgView.setHostResumed(false);
+        // Release the launcher's wallpaper bitmap before the native game starts.
+        if (currentWallpaperBmp != null) {
+            if (bgView != null) bgView.setWallpaper(null);
+            currentWallpaperBmp.recycle();
+            currentWallpaperBmp = null;
+        }
         stickDirX = 0;
         stickDirY = 0;
         stickRepeatHandler.removeCallbacks(stickRepeatTask);
@@ -830,6 +836,7 @@ public class Launcher extends Activity {
             bgView.setHostResumed(true);
             if (hasPausedOnce) bgView.nudgeCrest();
         }
+        if (currentWallpaperBmp == null) loadWallpaper();
     }
 
     @Override
@@ -973,8 +980,8 @@ public class Launcher extends Activity {
                 0, false, false));
         options.add(new Option(TAB_PERFORMANCE, 0, "NX_LOW_RAM_START",
                 "Inicio con poca RAM", "Low-RAM Start",
-                "Durante la primera carga libera páginas de memoria y luego eleva el límite al 85% de la RAM",
-                "During first load, returns freed memory pages, then raises the limit to 85% of RAM",
+                "Durante el arranque limita el juego al 50% de la RAM; solo sube al 60% si Android tiene al menos 512 MB disponibles",
+                "During startup caps the game at 50% of RAM; rises to 60% only when Android has at least 512 MB available",
                 new String[] {"0", "1"},
                 new String[] {"NO", "SÍ"},
                 new String[] {"OFF", "ON"},
@@ -1521,8 +1528,8 @@ public class Launcher extends Activity {
                 });
         addActionRow(list,
                 t("Hemat RAM: maksimal", "Maximum RAM Saver"),
-                t("Gráficos medios, inicio con poca RAM y límite de 256 MB para imágenes GPU inactivas.",
-                        "Medium graphics, low-RAM startup and a 256 MB budget for idle GPU images."),
+                t("Gráficos medios, límite de RAM de arranque más seguro y presupuesto de 256 MB para imágenes GPU inactivas.",
+                        "Medium graphics, safer startup RAM ceiling and a 256 MB budget for idle GPU images."),
                 t("APLICAR", "APPLY"),
                 new View.OnClickListener() {
                     @Override
