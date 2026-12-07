@@ -21,6 +21,8 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <sys/mman.h>
+#include <vector>
 
 #include <nx/runtime.h>
 
@@ -76,7 +78,48 @@ struct Read {
 Read g_reads[16];
 std::atomic<uint32_t> g_read_next{0};
 
+struct TrackedBss {
+    std::atomic<uint64_t> addr{0};
+    std::atomic<uint64_t> size{0};
+};
+TrackedBss g_tracked_bss[8];
+std::atomic<uint32_t> g_tracked_bss_count{0};
+
+uint64_t tracked_bss_resident_bytes() {
+    const long page_long = sysconf(_SC_PAGESIZE);
+    if (page_long <= 0) return 0;
+    const uint64_t page = uint64_t(page_long);
+    const uint32_t count = std::min<uint32_t>(g_tracked_bss_count.load(std::memory_order_acquire), 8);
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint64_t addr = g_tracked_bss[i].addr.load(std::memory_order_relaxed);
+        const uint64_t size = g_tracked_bss[i].size.load(std::memory_order_acquire);
+        if (!addr || !size || addr > UINT64_MAX - size - page) continue;
+        const uint64_t begin = addr & ~(page - 1);
+        const uint64_t end = (addr + size + page - 1) & ~(page - 1);
+        const size_t pages = size_t((end - begin) / page);
+        if (!pages || pages > (1u << 20)) continue;
+        try {
+            std::vector<unsigned char> residency(pages);
+            if (::mincore(reinterpret_cast<void*>(begin), end - begin, residency.data()) != 0) continue;
+            for (unsigned char state : residency)
+                if (state & 1) total += page;
+        } catch (...) {
+            return total;
+        }
+    }
+    return total;
+}
+
 }  // namespace
+
+void memguard_track_bss(uint64_t addr, uint64_t size) {
+    if (!addr || !size) return;
+    const uint32_t index = g_tracked_bss_count.fetch_add(1, std::memory_order_acq_rel);
+    if (index >= 8) return;
+    g_tracked_bss[index].addr.store(addr, std::memory_order_relaxed);
+    g_tracked_bss[index].size.store(size, std::memory_order_release);
+}
 
 uint64_t memguard_overlap_ns(uint64_t from, uint64_t to) {
     uint64_t total = 0;
@@ -120,11 +163,12 @@ void start_memory_guard() {
     std::thread([startup_limit, final_limit, start_seconds, low_ram_start, mode, sample_path] {
         FILE* sample_file = std::fopen(sample_path.c_str(), "w");
         if (sample_file) {
-            std::fprintf(sample_file, "elapsed_ms,resident_mb,VmSize_mb,VmRSS_mb,RssAnon_mb,RssFile_mb,VmSwap_mb,MemAvailable_mb,SwapFree_mb\n");
+            std::fprintf(sample_file, "elapsed_ms,resident_mb,VmSize_mb,VmRSS_mb,RssAnon_mb,RssFile_mb,VmSwap_mb,MemAvailable_mb,SwapFree_mb,BssResident_mb\n");
             std::fflush(sample_file);
             ::fsync(::fileno(sample_file));
         }
         uint64_t ticks = 0, peak = 0, read_ns = 0, read_max = 0;
+        uint64_t bss_resident_sample = 0;
         uint64_t limit = startup_limit;
         const uint64_t started = monotonic_ns();
         bool startup_done = !low_ram_start;
@@ -163,6 +207,9 @@ void start_memory_guard() {
             read_ns += t1 - t0, read_max = std::max(read_max, t1 - t0);
             if (f > peak) peak = f;
             ++ticks;
+            // mincore samples only the tracked BSS ranges, five times per second during the early boot window.
+            // Unlike smaps, it does not walk every mapping or hold the process mmap lock for a long scan.
+            if (ticks % 5 == 0) bss_resident_sample = tracked_bss_resident_bytes();
             const uint64_t elapsed_ns = t1 - started;
             const uint64_t vm_size_sample = kb_field("/proc/self/status", "VmSize:") >> 10;
             const uint64_t vm_rss_sample = kb_field("/proc/self/status", "VmRSS:") >> 10;
@@ -172,13 +219,13 @@ void start_memory_guard() {
             const uint64_t available_sample = kb_field("/proc/meminfo", "MemAvailable:") >> 10;
             const uint64_t swap_free_sample = kb_field("/proc/meminfo", "SwapFree:") >> 10;
             if (sample_file && elapsed_ns <= 5'000'000'000ull) {
-                std::fprintf(sample_file, "%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+                std::fprintf(sample_file, "%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%.1f\n",
                     (unsigned long long)(elapsed_ns / 1'000'000ull),
                     double(f) / 1048576.0,
                     (unsigned long long)vm_size_sample, (unsigned long long)vm_rss_sample,
                     (unsigned long long)anon_sample, (unsigned long long)file_sample,
                     (unsigned long long)swap_sample, (unsigned long long)available_sample,
-                    (unsigned long long)swap_free_sample);
+                    (unsigned long long)swap_free_sample, double(bss_resident_sample) / 1048576.0);
                 std::fflush(sample_file);
                 ::fsync(::fileno(sample_file));
             }
