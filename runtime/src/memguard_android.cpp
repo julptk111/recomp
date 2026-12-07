@@ -120,7 +120,7 @@ void start_memory_guard() {
     std::thread([startup_limit, final_limit, start_seconds, low_ram_start, mode, sample_path] {
         FILE* sample_file = std::fopen(sample_path.c_str(), "w");
         if (sample_file) {
-            std::fprintf(sample_file, "elapsed_ms,resident_mb,VmSize_mb,VmRSS_mb,RssAnon_mb,RssFile_mb,VmSwap_mb,MemAvailable_mb,SwapFree_mb\\n");
+            std::fprintf(sample_file, "elapsed_ms,resident_mb,VmSize_mb,VmRSS_mb,RssAnon_mb,RssFile_mb,VmSwap_mb,MemAvailable_mb,SwapFree_mb\n");
             std::fflush(sample_file);
             ::fsync(::fileno(sample_file));
         }
@@ -172,7 +172,7 @@ void start_memory_guard() {
             const uint64_t available_sample = kb_field("/proc/meminfo", "MemAvailable:") >> 10;
             const uint64_t swap_free_sample = kb_field("/proc/meminfo", "SwapFree:") >> 10;
             if (sample_file && elapsed_ns <= 5'000'000'000ull) {
-                std::fprintf(sample_file, "%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%llu\\n",
+                std::fprintf(sample_file, "%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
                     (unsigned long long)(elapsed_ns / 1'000'000ull),
                     double(f) / 1048576.0,
                     (unsigned long long)vm_size_sample, (unsigned long long)vm_rss_sample,
@@ -208,7 +208,7 @@ void start_memory_guard() {
                     double(f) / double(1ull << 30), double(limit) / double(1ull << 30),
                     low_ram_start && !startup_done ? " (Low-RAM startup)" : "");
                 if (sample_file) {
-                    std::fprintf(sample_file, "# guard_exit,%.2f GB over %.2f GB\\n",
+                    std::fprintf(sample_file, "# guard_exit,%.2f GB over %.2f GB\n",
                         double(f) / double(1ull << 30), double(limit) / double(1ull << 30));
                     std::fflush(sample_file);
                     ::fsync(::fileno(sample_file));
