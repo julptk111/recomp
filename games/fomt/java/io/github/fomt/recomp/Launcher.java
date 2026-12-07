@@ -971,6 +971,14 @@ public class Launcher extends Activity {
                 new String[] {"NO", "SÍ"},
                 new String[] {"OFF", "ON"},
                 0, false, false));
+        options.add(new Option(TAB_PERFORMANCE, 0, "NX_LOW_RAM_START",
+                "Inicio con poca RAM", "Low-RAM Start",
+                "Durante la primera carga libera páginas de memoria y luego eleva el límite al 85% de la RAM",
+                "During first load, returns freed memory pages, then raises the limit to 85% of RAM",
+                new String[] {"0", "1"},
+                new String[] {"NO", "SÍ"},
+                new String[] {"OFF", "ON"},
+                1, false, false));
 
         // PERFORMANCE -> Sub 1: Effects (Auto omits key from config.txt)
         options.add(new Option(TAB_PERFORMANCE, 1, "NX_SHADOWS",
