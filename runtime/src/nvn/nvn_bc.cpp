@@ -1027,8 +1027,13 @@ static bool bc_astc_enabled() {
     static const bool on = [] {
         if (const char* e = std::getenv("NX_MALI_BC_ASTC")) return e[0] != '0';
 #if defined(__ANDROID__)
-        return (is_mali() || is_xclipse() || is_powervr()) && astc_native() &&
-               (std::strcmp(game::kInfo.id, "fe3h") == 0 || std::strcmp(game::kInfo.id, "octopath2") == 0);
+        // Adreno 6xx devices (including Adreno 616) can use native ASTC too. FoMT's BC1/BC3
+        // textures otherwise expand to RGBA8 when BC sampling is unavailable, increasing VRAM.
+        // Keep the existing Mali/Xclipse/PowerVR game-specific policy and enable FoMT on Adreno.
+        return astc_native() &&
+               (((is_mali() || is_xclipse() || is_powervr()) &&
+                 (std::strcmp(game::kInfo.id, "fe3h") == 0 || std::strcmp(game::kInfo.id, "octopath2") == 0)) ||
+                (is_adreno() && std::strcmp(game::kInfo.id, "fomt") == 0));
 #else
         return false;
 #endif
@@ -1043,7 +1048,7 @@ bool bc_astc_transcode(uint32_t nvn_format) {
     static bool logged = false;
     if (!logged) {
         logged = true;
-        log("nvn/vk: Mali BC1/BC1a/BC3 -> native ASTC 4x4 transcoding active (4x VRAM & texture bandwidth reduction)");
+        log("nvn/vk: BC1/BC1a/BC3 -> native ASTC 4x4 transcoding active");
     }
     return true;
 }
