@@ -719,6 +719,45 @@ public class Launcher extends Activity {
         "9587AA1DA8220111"   // Detected FoMT base-game main build ID
     };
 
+    String unpackValidationProblem() {
+        File main = new File(dataDir(), "exefs/main");
+        File sdk = new File(dataDir(), "exefs/sdk");
+        File marker = new File(dataDir(), ".import/complete");
+        File romfs = new File(dataDir(), "extract/romfs");
+        StringBuilder problem = new StringBuilder();
+        if (!main.isFile() || !main.canRead()) problem.append("missing/unreadable exefs/main; ");
+        if (!sdk.isFile() || !sdk.canRead()) problem.append("missing/unreadable exefs/sdk; ");
+        if (!marker.isFile() || marker.length() == 0) problem.append("missing/empty .import/complete; ");
+        if (!romfs.isDirectory()) problem.append("missing extract/romfs directory; ");
+        String build = wrongBuild();
+        if (build != null) {
+            problem.append("main build ID=").append(build).append(", expected ");
+            for (int n = 0; n < KNOWN_BUILDS.length; n++) {
+                if (n > 0) problem.append(" or ");
+                problem.append(KNOWN_BUILDS[n]);
+            }
+            problem.append("; ");
+        }
+        if (problem.length() == 0) return "validation passed";
+        return problem.toString();
+    }
+
+    void writeUnpackCheckLog(String detail) {
+        try {
+            File dir = new File(dataDir(), ".import");
+            if (!dir.isDirectory()) dir.mkdirs();
+            try (FileWriter writer = new FileWriter(new File(dir, "launcher-check.log"), true)) {
+                writer.write("Launcher validation: " + detail + "\n");
+                writer.write("dataDir=" + dataDir().getAbsolutePath() + "\n");
+                writer.write("main=" + new File(dataDir(), "exefs/main").length() + " bytes\n");
+                writer.write("sdk=" + new File(dataDir(), "exefs/sdk").length() + " bytes\n");
+                writer.write("marker=" + new File(dataDir(), ".import/complete").length() + " bytes\n");
+                writer.write("romfsDir=" + new File(dataDir(), "extract/romfs").isDirectory() + "\n");
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     String wrongBuild() {
         File main = new File(dataDir(), "exefs/main");
         if (!main.canRead()) return null;
@@ -3043,13 +3082,16 @@ public class Launcher extends Activity {
         super.onActivityResult(request, result, data);
         if (request == PREPARE) {
             refresh();
-            if (result == RESULT_OK && hasData() && unpackComplete() && wrongBuild() == null) {
-                clearDirectGameSource();
-                launchGameWithTransition();
-            } else if (result == RESULT_OK) {
-                tell(t("Extracción incompleta", "Unpacking incomplete"),
-                        t("No se encontró un archivo de juego válido en SOS FOMT.",
-                                "A valid unpacked game was not found in SOS FOMT."));
+            if (result == RESULT_OK) {
+                String problem = unpackValidationProblem();
+                writeUnpackCheckLog(problem);
+                if ("validation passed".equals(problem)) {
+                    clearDirectGameSource();
+                    launchGameWithTransition();
+                } else {
+                    tell(t("Validación del unpack fallida", "Unpack validation failed"),
+                            problem);
+                }
             }
             return;
         }
