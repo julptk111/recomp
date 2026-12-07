@@ -30,8 +30,7 @@ jobs:
 
       - name: Build FoMT NCE APK
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
           VULKAN_SDK: /usr
         run: |
           bash android/build_apk.sh --game fomt --nce
