@@ -156,7 +156,7 @@ void start_memory_guard() {
             ++ticks;
             // During Low-RAM startup, log every 2.5 s so a short boot failure still
             // leaves a useful memory timeline in nx.log. After startup, keep 30 s cadence.
-            if ((low_ram_start && !startup_done) || ticks % 12 == 0) {
+            if ((low_ram_start && monotonic_ns() - started < uint64_t(start_seconds) * 1000000000ull) || ticks % 12 == 0) {
                 const uint64_t vm_size = kb_field("/proc/self/status", "VmSize:") >> 10;
                 const uint64_t vm_rss = kb_field("/proc/self/status", "VmRSS:") >> 10;
                 const uint64_t anon = kb_field("/proc/self/status", "RssAnon:") >> 10;
@@ -174,9 +174,6 @@ void start_memory_guard() {
                     (unsigned long long)swapped, (unsigned long long)available,
                     (unsigned long long)swap_free);
                 read_ns = read_max = 0;
-            } else {
-                read_ns += t1 - t0;
-                read_max = std::max(read_max, t1 - t0);
             }
             if (f > limit) {
                 log("memory: %.2f GB is over the %.2f GB limit%s: stopping",
