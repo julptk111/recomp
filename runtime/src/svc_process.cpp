@@ -24,7 +24,15 @@ uint64_t get_info(uint32_t type, uint32_t handle, uint64_t sub, uint32_t& rc) {
         case 3: return kAliasSize;
         case 4: return kHeapBase;
         case 5: return kHeapMax;
-        case 6: return 0xCD500000;  // TotalMemoryAvailable (~3.2 GiB, like an application)
+        case 6: {
+            // Android currently reports the Switch application's fixed 3.2 GiB budget. Record the value so we can
+            // compare it with the phone's real MemAvailable before deciding on a host-aware cap.
+            static std::atomic<bool> reported{false};
+            if (!reported.exchange(true, std::memory_order_relaxed))
+                log("memory: guest svcGetInfo TotalMemoryAvailable = %.0f MB (fixed Switch budget; Android host budget not applied)",
+                    double(0xCD500000ull) / 1048576.0);
+            return 0xCD500000;
+        }
         case 7: return heap_size() + 0x4000000;
         case 8: return 0;  // IsCurrentProcessBeingDebugged
         case 9: return 0;  // ResourceLimit handle
@@ -41,7 +49,13 @@ uint64_t get_info(uint32_t type, uint32_t handle, uint64_t sub, uint32_t& rc) {
             static uint64_t ctx = kernel_alloc(0x1000);
             return ctx;
         }
-        case 21: return 0xCD500000;
+        case 21: {
+            static std::atomic<bool> reported{false};
+            if (!reported.exchange(true, std::memory_order_relaxed))
+                log("memory: guest svcGetInfo type 21 = %.0f MB (fixed Switch budget)",
+                    double(0xCD500000ull) / 1048576.0);
+            return 0xCD500000;
+        }
         case 22: return heap_size() + 0x4000000;
         case 23: return 1;  // IsApplication
         case 0xF0000002: return 0;  // ThreadTickCount
