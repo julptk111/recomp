@@ -117,7 +117,7 @@ void start_memory_guard() {
     log("memory: guard at %.1f GB (the phone has %.1f GB), source %s%s",
         double(startup_limit) / double(1ull << 30), ram, mode.c_str(),
         low_ram_start ? " (Low-RAM start enabled)" : "");
-    std::thread([startup_limit, final_limit, start_seconds, low_ram_start, gb, ram, mode] {
+    std::thread([startup_limit, final_limit, start_seconds, low_ram_start, mode] {
         uint64_t ticks = 0, peak = 0, read_ns = 0, read_max = 0;
         uint64_t limit = startup_limit;
         const uint64_t started = monotonic_ns();
