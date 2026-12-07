@@ -10,7 +10,7 @@ using nx::nvn::upload_ring_reserve_pipelined;
 namespace {
 int failed = 0;
 void check(bool ok, const char* what) {
-    if (!ok) { std::printf("FAIL: %s\\n", what); ++failed; }
+    if (!ok) { std::printf("FAIL: %s\n", what); ++failed; }
 }
 
 int selftest() {
@@ -69,7 +69,7 @@ int selftest() {
                   UploadRingDecision::Spill,
           "allocation larger than ring spills");
 
-    std::printf("upload_ring_test: %s\\n", failed ? "FAILED" : "all passed");
+    std::printf("upload_ring_test: %s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }
 } // namespace
