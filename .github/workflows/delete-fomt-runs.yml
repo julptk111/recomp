@@ -1,0 +1,57 @@
+name: Delete FoMT Build Run History
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_delete:
+        description: "Centang true untuk menghapus seluruh riwayat run Build FoMT Android yang sudah selesai"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  delete-build-history:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require explicit confirmation
+        if: ${{ inputs.confirm_delete != true }}
+        run: |
+          echo "::error::Penghapusan dibatalkan. Jalankan ulang dan set confirm_delete=true."
+          exit 1
+
+      - name: Delete completed FoMT build runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          WORKFLOW_FILE="build-fomt-android.yml"
+          echo "Mencari run selesai untuk workflow: ${WORKFLOW_FILE}"
+
+          mapfile -t RUN_IDS < <(
+            gh api --paginate \
+              "repos/${GH_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?status=completed&per_page=100" \
+              --jq '.workflow_runs[].id'
+          )
+
+          if [ "${#RUN_IDS[@]}" -eq 0 ]; then
+            echo "Tidak ada run selesai yang perlu dihapus."
+            exit 0
+          fi
+
+          echo "Ditemukan ${#RUN_IDS[@]} run selesai."
+          deleted=0
+
+          for run_id in "${RUN_IDS[@]}"; do
+            echo "Menghapus run ID ${run_id}..."
+            gh api --method DELETE "repos/${GH_REPO}/actions/runs/${run_id}"
+            deleted=$((deleted + 1))
+          done
+
+          echo "Selesai. Total run yang dihapus: ${deleted}"
