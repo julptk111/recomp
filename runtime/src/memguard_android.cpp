@@ -153,18 +153,30 @@ void start_memory_guard() {
             r.end = t1;
             read_ns += t1 - t0, read_max = std::max(read_max, t1 - t0);
             if (f > peak) peak = f;
-            if (++ticks % 12 == 0) {
-                log("memory: %.2f GB %s (peak %.2f GB, limit %.2f GB), read avg %.2f ms, max %.2f ms",
+            ++ticks;
+            // During Low-RAM startup, log every 2.5 s so a short boot failure still
+            // leaves a useful memory timeline in nx.log. After startup, keep 30 s cadence.
+            if ((low_ram_start && !startup_done) || ticks % 12 == 0) {
+                const uint64_t vm_size = kb_field("/proc/self/status", "VmSize:") >> 10;
+                const uint64_t vm_rss = kb_field("/proc/self/status", "VmRSS:") >> 10;
+                const uint64_t anon = kb_field("/proc/self/status", "RssAnon:") >> 10;
+                const uint64_t file = kb_field("/proc/self/status", "RssFile:") >> 10;
+                const uint64_t swapped = kb_field("/proc/self/status", "VmSwap:") >> 10;
+                const uint64_t available = kb_field("/proc/meminfo", "MemAvailable:") >> 10;
+                const uint64_t swap_free = kb_field("/proc/meminfo", "SwapFree:") >> 10;
+                log("memory: %.2f GB %s (peak %.2f GB, limit %.2f GB), read %.2f ms",
                     double(f) / double(1ull << 30), smaps ? "Pss (smaps)" : "resident (statm)",
                     double(peak) / double(1ull << 30), double(limit) / double(1ull << 30),
-                    double(read_ns) / 12e6, double(read_max) / 1e6);
+                    double(t1 - t0) / 1e6);
+                log("memory detail: VmSize %llu MB, VmRSS %llu MB, anon %llu MB, file %llu MB, VmSwap %llu MB | system: MemAvailable %llu MB, SwapFree %llu MB",
+                    (unsigned long long)vm_size, (unsigned long long)vm_rss,
+                    (unsigned long long)anon, (unsigned long long)file,
+                    (unsigned long long)swapped, (unsigned long long)available,
+                    (unsigned long long)swap_free);
                 read_ns = read_max = 0;
-                log("memory: anon %llu MB, file %llu MB, swapped %llu MB (VmSwap) | system: MemAvailable %llu MB, SwapFree %llu MB",
-                    (unsigned long long)(kb_field("/proc/self/status", "RssAnon:") >> 10),
-                    (unsigned long long)(kb_field("/proc/self/status", "RssFile:") >> 10),
-                    (unsigned long long)(kb_field("/proc/self/status", "VmSwap:") >> 10),
-                    (unsigned long long)(kb_field("/proc/meminfo", "MemAvailable:") >> 10),
-                    (unsigned long long)(kb_field("/proc/meminfo", "SwapFree:") >> 10));
+            } else {
+                read_ns += t1 - t0;
+                read_max = std::max(read_max, t1 - t0);
             }
             if (f > limit) {
                 log("memory: %.2f GB is over the %.2f GB limit%s: stopping",
