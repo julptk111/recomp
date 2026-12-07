@@ -490,20 +490,24 @@ bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t
     } else if (astc_decoded(t.format)) {
         img.alpha_opaque = 2u;
         u = texture_stage(uint64_t(w) * h * d * 4);
+        if (!u) return allocation_failed();
         astc_decode_image(src, w, h, d, bw, bh, t.format >= 0x87, u.ptr);
         texel_w = texel_h = 1;
     } else if (widen) {
         img.alpha_opaque = 2u;
         u = texture_stage(blocks * 8);
+        if (!u) return allocation_failed();
         widen_r11g11b10(src, u.ptr, blocks);
     } else if (img.alpha_from_r) {  // R8 -> RGBA8 (255, 255, 255, R)
         img.alpha_opaque = 2u;
         u = texture_stage(blocks * 4);
+        if (!u) return allocation_failed();
         uint32_t* out = reinterpret_cast<uint32_t*>(u.ptr);
         for (uint64_t k = 0; k < blocks; k++) out[k] = 0x00FFFFFFu | (uint32_t(src[k]) << 24);
     } else if (host_bytes == bytes) {
         img.alpha_opaque = 2u;
         u = texture_stage(blocks * bytes);
+        if (!u) return allocation_failed();
         plat::fast_memcpy(u.ptr, src, blocks * bytes);
     } else {
         static std::set<uint32_t> logged;
