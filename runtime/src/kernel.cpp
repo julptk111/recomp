@@ -540,6 +540,9 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             vm_set(kHeapBase, kHeapMax, kMemInaccessible, 0);
             if (size) vm_set(kHeapBase, size, kMemHeap, 3);
             g_heap_size = size;
+#if defined(__ANDROID__)
+            plat::memguard_track_heap(kHeapBase, size);
+#endif
             c.x[1] = kHeapBase;
             break;
         }
