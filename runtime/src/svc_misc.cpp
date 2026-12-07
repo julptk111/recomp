@@ -131,6 +131,11 @@ ServiceRegistrar r_fspsrv("fsp-srv", [] {
             auto storage = make("IStorage", [](Service& st) {
                 st.cmds[0] = [](IpcCtx& c) {     // Read(s64 offset, s64 size)
                     auto out = c.out_buf(0);
+                    const int64_t offset = c.arg<int64_t>(0);
+                    const int64_t requested = c.arg<int64_t>(8);
+                    log("fsp-srv: IStorage::Read offset=%lld requested=%lld out=%llx size=%llx",
+                        (long long)offset, (long long)requested,
+                        (unsigned long long)out.addr, (unsigned long long)out.size);
                     if (out.addr && out.size) std::memset(reinterpret_cast<void*>(out.addr), 0, out.size);
                     return 0u;
                 };
@@ -143,6 +148,11 @@ ServiceRegistrar r_fspsrv("fsp-srv", [] {
             auto storage = make("IStorage", [](Service& st) {
                 st.cmds[0] = [](IpcCtx& c) {     // Read(s64 offset, s64 size)
                     auto out = c.out_buf(0);
+                    const int64_t offset = c.arg<int64_t>(0);
+                    const int64_t requested = c.arg<int64_t>(8);
+                    log("fsp-srv: IStorage::Read offset=%lld requested=%lld out=%llx size=%llx",
+                        (long long)offset, (long long)requested,
+                        (unsigned long long)out.addr, (unsigned long long)out.size);
                     if (out.addr && out.size) std::memset(reinterpret_cast<void*>(out.addr), 0, out.size);
                     return 0u;
                 };
