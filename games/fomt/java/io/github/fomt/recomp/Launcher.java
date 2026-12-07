@@ -2623,6 +2623,14 @@ public class Launcher extends Activity {
 
     // ---- Launch Action ----
 
+    private void clearDirectGameSource() {
+        try {
+            Os.unsetenv("NX_GAME_FD");
+            Os.unsetenv("NX_GAME_NAME");
+        } catch (Exception ignored) {
+        }
+    }
+
     private void launchGameWithTransition() {
         if (launchingGame) return;
         launchingGame = true;
@@ -2647,7 +2655,13 @@ public class Launcher extends Activity {
 
         boolean folderReady = hasData() && wrongBuild() == null;
 
-        // Direct launch is the known-working path; use the unpacked folder only as fallback.
+        // Keep the unpacked build as the preferred launch source.
+        if (folderReady) {
+            clearDirectGameSource();
+            launchGameWithTransition();
+            return;
+        }
+
         if (gameUri() != null && gameReadable() && hasKeys()) {
             OT2Views.showMessageDialog(this,
                     t("Iniciar Story of Seasons", "Launch Story of Seasons"),
@@ -2670,10 +2684,6 @@ public class Launcher extends Activity {
             return;
         }
 
-        if (folderReady) {
-            launchGameWithTransition();
-            return;
-        }
         if (gameUri() != null) {
             if (!gameReadable()) pick(PICK_GAME, "*/*", false);
             else if (!hasKeys()) pick(PICK_KEYS, "*/*", true);
@@ -3024,6 +3034,14 @@ public class Launcher extends Activity {
         super.onActivityResult(request, result, data);
         if (request == PREPARE) {
             refresh();
+            if (result == RESULT_OK && hasData() && wrongBuild() == null) {
+                clearDirectGameSource();
+                launchGameWithTransition();
+            } else if (result == RESULT_OK) {
+                tell(t("Extracción incompleta", "Unpacking incomplete"),
+                        t("No se encontró un archivo de juego válido en SOS FOMT.",
+                                "A valid unpacked game was not found in SOS FOMT."));
+            }
             return;
         }
         if (result != RESULT_OK || data == null) return;
