@@ -1,6 +1,6 @@
-// Memory guard (Android), as memguard_mac.cpp: the process's memory is checked every 250 ms, logged every 30 s, and
-// past the limit the process ends at once, before the low-memory killer takes it (or the phone thrashes). The limit is
-// NX_MEM_LIMIT_GB (config.txt), else 60% of the phone's RAM.
+// Memory guard (Android): process memory is sampled every 2.5 s and logged every 30 s.
+// The low-RAM profile uses a 50% startup ceiling, then may rise to 60% only when Android
+// reports at least 512 MB available. Without it, the limit is NX_MEM_LIMIT_GB or 60% of RAM.
 //
 // What it reads (NX_MEMGUARD, docs/nvn/android-perf/PHASE4.md H0/H1):
 //   statm (default)  resident pages from /proc/self/statm: the kernel's counters, no page-table walk. Resident >= Pss,
@@ -97,16 +97,16 @@ void start_memory_guard() {
         const char* v = std::getenv("NX_LOW_RAM_START");
         return v && v[0] == '1';
     }();
-    int start_seconds = 45;
+    int start_seconds = 120;
     if (const char* s = std::getenv("NX_MEM_START_S")) {
         const int n = std::atoi(s);
-        if (n > 0) start_seconds = std::clamp(n, 10, 180);
+        if (n > 0) start_seconds = std::clamp(n, 30, 300);
     }
     const uint64_t normal_limit = uint64_t(gb * double(1ull << 30));
     const uint64_t startup_limit = low_ram_start && ram > 0
-        ? uint64_t(ram * 0.80 * double(1ull << 30)) : normal_limit;
+        ? uint64_t(ram * 0.50 * double(1ull << 30)) : normal_limit;
     const uint64_t final_limit = low_ram_start && ram > 0
-        ? uint64_t(ram * 0.85 * double(1ull << 30)) : normal_limit;
+        ? uint64_t(ram * 0.60 * double(1ull << 30)) : normal_limit;
     const char* m = std::getenv("NX_MEMGUARD");
     const std::string mode = m ? m : "statm";
     if (mode == "off") {
@@ -122,15 +122,23 @@ void start_memory_guard() {
         const uint64_t started = monotonic_ns();
         bool startup_done = !low_ram_start;
         bool smaps = mode == "smaps" || mode == "ab";
+        bool waiting_for_headroom = false;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2500));
             if (low_ram_start && !startup_done) {
                 const uint64_t elapsed = monotonic_ns() - started;
                 if (elapsed >= uint64_t(start_seconds) * 1000000000ull) {
-                    limit = final_limit;
-                    startup_done = true;
-                    log("memory: Low-RAM start complete after %d s; limit raised to %.2f GB (85%% RAM)",
-                        start_seconds, double(limit) / double(1ull << 30));
+                    const uint64_t available = kb_field("/proc/meminfo", "MemAvailable:") << 10;
+                    if (available >= (512ull << 20)) {
+                        limit = final_limit;
+                        startup_done = true;
+                        log("memory: Low-RAM start complete after %d s; limit raised to %.2f GB (60%% RAM; MemAvailable %.0f MB)",
+                            start_seconds, double(limit) / double(1ull << 30), double(available) / double(1ull << 20));
+                    } else if (!waiting_for_headroom) {
+                        waiting_for_headroom = true;
+                        log("memory: keeping startup ceiling %.2f GB; only %.0f MB system memory available (need 512 MB to raise it)",
+                            double(limit) / double(1ull << 30), double(available) / double(1ull << 20));
+                    }
                 }
             }
             if (mode == "ab" && ticks && ticks % 16 == 0) {
