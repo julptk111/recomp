@@ -327,10 +327,10 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
             r.bufferRowLength = eff_stride / bytes * bw;
         }
         r.bufferOffset = u.offset;
-        if (!copies_fit(t, &r, 1, u.offset, staged, bw, bh, host_bytes)) return clear_image(cb, img);
+        if (!copies_fit(t, &r, 1, u.offset, staged, bw, bh, host_bytes)) { clear_image(cb, img); return true; }
         transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
-        return;
+        return true;
     }
     const bool is_3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;
     const uint32_t src_w = img.mip_skip ? std::max(1u, t.width) : img.width;
@@ -342,7 +342,7 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     if (levels.empty()) {
         log("nvn/vk: texture %ux%u format %#x: could not untile (%llu bytes)", img.width, img.height, t.format,
             (unsigned long long)t.storage_size);
-        return;
+        return false;
     }
     if (is_3d) {
         static std::atomic<int> logged_3d_up{0};
@@ -379,7 +379,7 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
             total += level_bytes(levels[k].width, levels[k].height, slices);
         }
         Upload u = texture_stage(total);
-        if (!u.ptr) return;
+        if (!u.ptr) return allocation_failed();
         uint64_t at = 0;
         bool all_opaque = true;
         for (uint32_t k = first_k; k < levels.size() && (k - first_k) < img.levels; k++) {
@@ -396,11 +396,11 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
             at += level_bytes(levels[k].width, levels[k].height, slices);
         }
         img.alpha_opaque = (all_opaque && !img.rendered) ? 1u : 2u;
-        if (copies.empty()) return;
+        if (copies.empty()) return true;
         transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(copies.size()),
                                  copies.data());
-        return;
+        return true;
     }
     if (astc_decoded(t.format)) {  // RGBA8 texels from here on
         decode_astc(t.format, linear, levels, layers, bw, bh, is_3d);
@@ -409,6 +409,7 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     // Widened, every offset in the linear buffer doubles (level offsets are multiples of the 4-byte texel).
     uint64_t scale = widen ? 2 : 1;
     Upload u = texture_stage(linear.size() * scale);
+    if (!u) return allocation_failed();
     if (widen)
         widen_r11g11b10(linear.data(), u.ptr, linear.size() / 4);
     else
@@ -420,11 +421,14 @@ bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
         r.imageExtent = {levels[k].width, levels[k].height, is_3d ? levels[k].depth : 1u};
         copies.push_back(r);
     }
-    if (!copies_fit(t, copies.data(), uint32_t(copies.size()), u.offset, linear.size() * scale, bw, bh, host_bytes))
-        return clear_image(cb, img);
+    if (!copies_fit(t, copies.data(), uint32_t(copies.size()), u.offset, linear.size() * scale, bw, bh, host_bytes)) {
+        clear_image(cb, img);
+        return true;
+    }
     transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(copies.size()),
                              copies.data());
+    return true;
 }
 
 bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t level, uint32_t layer0,
