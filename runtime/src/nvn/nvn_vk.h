@@ -194,6 +194,8 @@ struct Upload {
     VkBuffer buffer = VK_NULL_HANDLE;
     uint64_t offset = 0;
     uint8_t* ptr = nullptr;
+
+    explicit operator bool() const { return buffer != VK_NULL_HANDLE && ptr != nullptr; }
 };
 // What it is bound as, and GPU copies within it and dispatch arguments read from it (nvn_written.cpp).
 constexpr VkBufferUsageFlags kUploadUsage =
