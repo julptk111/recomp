@@ -781,9 +781,114 @@ void log_active_compiles();  // nvn_pipeline.cpp: shaders currently inside vkCre
 namespace {
 
 struct sigaction g_previous[32];  // the handlers before ours (debuggerd's)
+int g_crash_fd = -1;
+
+// Only async-signal-safe write() is used here: the report must survive SIGABRT/SIGSEGV.
+void crash_file_bytes(const char* p, size_t n) {
+    if (g_crash_fd < 0) return;
+    while (n) {
+        ssize_t written = ::write(g_crash_fd, p, n);
+        if (written <= 0) return;
+        p += written;
+        n -= size_t(written);
+    }
+}
+
+void crash_file_text(const char* s) {
+    size_t n = 0;
+    while (s[n]) ++n;
+    crash_file_bytes(s, n);
+}
+
+void crash_file_hex(uint64_t value) {
+    static constexpr char digits[] = "0123456789abcdef";
+    char out[18] = {'0', 'x'};
+    for (int i = 0; i < 16; ++i)
+        out[2 + i] = digits[(value >> ((15 - i) * 4)) & 0xf];
+    crash_file_bytes(out, sizeof(out));
+}
+
+void crash_file_int(int value) {
+    char out[12];
+    size_t n = 0;
+    unsigned int v;
+    if (value < 0) {
+        crash_file_bytes("-", 1);
+        v = 0u - static_cast<unsigned int>(value);
+    } else {
+        v = static_cast<unsigned int>(value);
+    }
+    do {
+        out[n++] = char('0' + v % 10);
+        v /= 10;
+    } while (v && n < sizeof(out));
+    while (n) crash_file_bytes(&out[--n], 1);
+}
+
+void write_crash_report(int sig, siginfo_t* info, void* uc) {
+    if (g_crash_fd < 0) return;
+    crash_file_text("=== native crash ===\nsignal=");
+    crash_file_int(sig);
+    crash_file_text("\nsi_code=");
+    crash_file_int(info ? info->si_code : 0);
+    crash_file_text("\nfault_address=");
+    crash_file_hex(info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0);
+    crash_file_text("\ntid=");
+    crash_file_int(int(gettid()));
+    crash_file_text("\n");
+
+#if defined(__aarch64__)
+    if (uc) {
+        const mcontext_t& m = static_cast<ucontext_t*>(uc)->uc_mcontext;
+        crash_file_text("host_pc=");
+        crash_file_hex(m.pc);
+        crash_file_text("\nhost_lr=");
+        crash_file_hex(m.regs[30]);
+        crash_file_text("\nhost_sp=");
+        crash_file_hex(m.sp);
+        crash_file_text("\nhost_fp=");
+        crash_file_hex(m.regs[29]);
+        crash_file_text("\n-- host registers --\n");
+        for (int i = 0; i < 31; ++i) {
+            crash_file_text("x");
+            crash_file_int(i);
+            crash_file_text("=");
+            crash_file_hex(m.regs[i]);
+            crash_file_text((i % 4 == 3) ? "\n" : " ");
+        }
+        crash_file_text("\n");
+    }
+#endif
+
+#if NX_NCE
+    if (nx::self_thread()) {
+        static nx::CPU fault;
+        uint64_t pc = 0;
+        if (nx::nce::guest_fault_context(uc, fault, pc)) {
+            crash_file_text("guest_pc=");
+            crash_file_hex(pc);
+            crash_file_text("\nguest_lr=");
+            crash_file_hex(fault.x[30]);
+            crash_file_text("\nguest_sp=");
+            crash_file_hex(fault.x[31]);
+            crash_file_text("\n-- guest registers --\n");
+            for (int i = 0; i < 32; ++i) {
+                crash_file_text("x");
+                crash_file_int(i);
+                crash_file_text("=");
+                crash_file_hex(fault.x[i]);
+                crash_file_text((i % 4 == 3) ? "\n" : " ");
+            }
+        }
+    }
+#endif
+    crash_file_text("\n=== end crash ===\n");
+    (void)::fsync(g_crash_fd);
+}
 
 void crash(int sig, siginfo_t* info, void* uc) {
-    if ((sig == SIGSEGV || sig == SIGBUS) && nx::plat::write_watch_fault(info->si_addr)) return;  // write_watch.cpp
+    if ((sig == SIGSEGV || sig == SIGBUS) && info && nx::plat::write_watch_fault(info->si_addr)) return;  // write_watch.cpp
+    write_crash_report(sig, info, uc);
     char tname[32] = "?";
     pthread_getname_np(pthread_self(), tname, sizeof(tname));
     nx::log("CRASH: signal %d, fault address %p, thread '%s' tid %ld", sig, info->si_addr, tname, long(gettid()));
@@ -1626,6 +1731,12 @@ extern "C" void android_main(android_app* app) {
         flags |= AWINDOW_FLAG_SHOW_WHEN_LOCKED | AWINDOW_FLAG_TURN_SCREEN_ON;
     if (app && app->activity)
         ANativeActivity_setWindowFlags(app->activity, flags, 0);
+
+    // Keep a standalone report in the selected game-data folder; nx.log alone may not be
+    // available when Android terminates the process after a native signal.
+    const std::string crash_path = g_root + "/crash.txt";
+    g_crash_fd = ::open(crash_path.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600);
+    nx::log("crash report: %s (fd %d)", crash_path.c_str(), g_crash_fd);
 
     struct sigaction sa{};
     sa.sa_sigaction = crash;
