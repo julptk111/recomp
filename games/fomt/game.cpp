@@ -12,4 +12,9 @@ const game::Info game::kInfo = {
     "9587AA1DA8220111"
 };
 
+// FoMT-specific startup hooks. Keep them empty until game-specific patches are needed.
+void game::after_init() {}
+void game::renderer_start() {}
+void game::first_frame() {}
+
 } // namespace nx
