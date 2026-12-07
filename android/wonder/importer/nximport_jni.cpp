@@ -38,12 +38,13 @@ std::string str(JNIEnv* env, jstring s) {
 extern "C" {
 
 JNIEXPORT jint JNICALL JNI_FN(run)(JNIEnv* env, jclass, jstring out_dir, jobjectArray names, jintArray fds, jstring title,
-                                   jboolean verify, jobject cb) {
+                                   jboolean verify, jboolean keep_exefs, jobject cb) {
     g_cancel = false;
     nxi::Options opt;
     opt.out_dir = str(env, out_dir);
     opt.title_id = strtoull(str(env, title).c_str(), nullptr, 16);
     opt.verify_only = verify;
+    opt.keep_exefs = keep_exefs == JNI_TRUE;
     opt.cancel = &g_cancel;
     std::vector<nxi::InputFile> inputs;
     jsize n = names ? env->GetArrayLength(names) : 0;

@@ -273,6 +273,21 @@ else()
     endif()
 endif()
 
+# Story of Seasons: Friends of Mineral Town on-device NSP/XCI importer.
+if(ANDROID AND NX_GAME STREQUAL "fomt")
+    add_library(fomtimport SHARED
+        "${NX_IMPORTER_DIR}/nximport_jni.cpp"
+        "${NX_IMPORTER_DIR}/nximport.cpp"
+        "${NX_IMPORTER_DIR}/nxcrypto.cpp")
+    target_include_directories(fomtimport PRIVATE "${NX_IMPORTER_DIR}")
+    target_compile_definitions(fomtimport PRIVATE
+        NXI_JNI_PKG=io_github_fomt_recomp)
+    target_compile_options(fomtimport PRIVATE
+        -O2 -fvisibility=hidden -march=armv8-a+crypto)
+    target_link_libraries(fomtimport PRIVATE log z)
+    target_link_options(fomtimport PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
 # Octopath Traveler II on-device importer (games/octopath2/import, ImportActivity): extracts UE4 Pak v11
 # Maxwell shaders from Majesty-Switch.pak and translates them into <data>/spirv via libspirvharness.so.
 if(ANDROID AND NX_GAME STREQUAL "octopath2")

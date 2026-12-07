@@ -190,7 +190,7 @@ void clear_image(VkCommandBuffer cb, GpuImage& img, bool magenta) {
 // Uploads of large pitch-linear textures: the CPU-written pictures of a film (nvn_queue.cpp counts them per present).
 std::atomic<uint64_t> g_linear_uploads{0};
 
-void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
+bool upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
     if (t.stride && uint64_t(t.width) * t.height >= 640 * 360) {
         g_linear_uploads++;
         static long trace = std::getenv("NX_TRACE_VIDEO") ? 3 * std::atol(std::getenv("NX_TRACE_VIDEO")) : 0;
@@ -201,18 +201,24 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
                 double(plat::monotonic_ns() % 1000000000000ull) / 1e6);
     }
     const bool was_uploaded = img.uploaded;
+    const bool was_clean_cleared = img.clean_cleared;
+    auto allocation_failed = [&]() {
+        img.uploaded = was_uploaded;
+        img.clean_cleared = was_clean_cleared;
+        return false;
+    };
     img.uploaded = true;
     img.clean_cleared = false;
     if (gpu_profile_on()) gpu_profile_mark(cb, "texture uploads");
-    if (!t.storage_size) return;
+    if (!t.storage_size) return true;
     static thread_local std::vector<uint8_t> virtual_bytes;
     const uint8_t* src_mem = reinterpret_cast<const uint8_t*>(t.memory);
     if (src_mem) {
         frame_guest_read(src_mem, t.storage_size);  // deferred write-backs first
     } else {
-        if (t.stride || !t.pool) return;
+        if (t.stride || !t.pool) return true;
         if (virtual_bytes.capacity() > (16ull << 20)) std::vector<uint8_t>().swap(virtual_bytes);
-        if (!read_virtual_pool(t.pool, t.offset, t.storage_size, virtual_bytes)) return;
+        if (!read_virtual_pool(t.pool, t.offset, t.storage_size, virtual_bytes)) return true;
         src_mem = virtual_bytes.data();
     }
     if (!t.stride) {
@@ -260,8 +266,9 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
         uint64_t y0 = 0, y1 = rows;
         if (was_uploaded && layers == 1 && !full_upload() && hi != UINT64_MAX)
             y0 = std::min(rows, lo / t.stride), y1 = std::min(rows, (hi + t.stride - 1) / t.stride);
-        if (y1 <= y0) return;
+        if (y1 <= y0) return true;
         Upload u = texture_stage((y1 - y0) * img.width * 4);  // the 2048x8192 glyph atlas: 64 MB at its first upload
+        if (!u) return allocation_failed();
         for (uint64_t y = y0; y < y1; y++) {
             const uint8_t* s = src + y * t.stride;
             uint32_t* d = reinterpret_cast<uint32_t*>(u.ptr + (y - y0) * img.width * 4);
@@ -274,17 +281,19 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
         r.imageExtent = {img.width, uint32_t(std::min<uint64_t>(y1, img.height) - y0), 1};
         transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
-        return;
+        return true;
     }
     bool decode = bc_host_decode(t.format);  // nvn_bc.cpp: no BC on this GPU
     if (decode && t.stride) {
         static bool logged = false;
         if (!logged) log("nvn/vk: pitch-linear BC texture (format %#x): not decoded, cleared", t.format), logged = true;
-        return clear_image(cb, img);
+        clear_image(cb, img);
+        return true;
     }
     if (t.stride && astc_decoded(t.format)) {  // never seen: pitch-linear ASTC would need the decoder too
         log("nvn/vk: pitch-linear ASTC texture %ux%u format %#x: cleared", img.width, img.height, t.format);
-        return clear_image(cb, img);
+        clear_image(cb, img);
+        return true;
     }
     const uint32_t eff_stride = t.stride ? t.stride : (t.target == 10 ? img.width * bytes : 0u);
     if (eff_stride) {  // pitch-linear (or NVN_TEXTURE_TARGET_BUFFER): rows as they are
@@ -300,18 +309,20 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
             uint64_t texels = std::min<uint64_t>(img.width, eff_stride / 4);
             staged = n * img.width * 8;
             u = texture_stage(staged);
+            if (!u) return allocation_failed();
             std::memset(u.ptr, 0, staged);
             for (uint64_t y = 0; y < have; y++) widen_r11g11b10(src + y * eff_stride, u.ptr + y * img.width * 8, texels);
         } else {
             uint64_t y0 = 0, y1 = rows;  // only the rows the CPU wrote, for a texture already there
             if (was_uploaded && bw == 1 && bh == 1 && layers == 1 && !full_upload() && hi != UINT64_MAX) {
                 y0 = std::min(rows, lo / eff_stride), y1 = std::min(rows, (hi + eff_stride - 1) / eff_stride);
-                if (y1 <= y0) return;
+                if (y1 <= y0) return true;
                 r.imageOffset = {0, int32_t(y0), 0};
                 r.imageExtent = {img.width, uint32_t(y1 - y0), 1};
             }
             staged = uint64_t(eff_stride) * (y1 - y0) * layers;
             u = texture_stage(staged);
+            if (!u) return allocation_failed();
             plat::fast_memcpy(u.ptr, src_mem + y0 * eff_stride, staged);
             r.bufferRowLength = eff_stride / bytes * bw;
         }

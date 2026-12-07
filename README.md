@@ -1,11 +1,15 @@
-# Solistia-Android
+# Story of Seasons: Friends of Mineral Town — Android Adaptation
 
-A native ARM64 Android port runtime for **Octopath Traveler II** (Nintendo Switch, v1.0.0 / Unreal Engine 4.27.2). Runs the game's original AArch64 executables directly on Android via Native Code Execution (NCE) and translates Horizon OS and NVN calls into Android Vulkan, AAudio, and MediaCodec.
+This project adapts the native ARM64 Android port runtime from **Octopath Traveler II** as a technical foundation for
+**Story of Seasons: Friends of Mineral Town (SoS: FoMT)**. The current `games/octopath2` source tree, launcher, and
+build commands are donor implementation details; they are retained for reference while the SoS: FoMT integration is
+developed. The final target is SoS: FoMT, not Octopath Traveler II.
 
-`Target: Octopath Traveler II 1.0.0 (0100A3501946E000)` | `Arch: arm64-v8a` | `OS: Android 10+ (API 29+)` | `API: Vulkan 1.1+` | `License: MIT`
+`Adaptation target: Story of Seasons: Friends of Mineral Town (SoS: FoMT)` | `Donor foundation: Octopath Traveler II` |
+`Arch: arm64-v8a` | `OS: Android 10+ (API 29+)` | `API: Vulkan 1.1+` | `License: MIT`
 
 > [!NOTE]
-> **Runtime engine only.** Zero copyrighted game files, executables, assets, shaders, firmware, or cryptographic keys are distributed in this repository or in any release APK. You must supply your own legally obtained **Octopath Traveler II 1.0.0** image (`.nsp` or `.xci`) and console `prod.keys`.
+> **Runtime engine and donor baseline only.** Zero copyrighted game files, executables, assets, shaders, firmware, or cryptographic keys are distributed in this repository or in any release APK. The Octopath Traveler II references below describe the donor foundation and are not the SoS: FoMT game identity or final assets.
 >
 > *Octopath Traveler II is the property of Square Enix and Acquire. Solistia-Android is an unofficial fan project with no affiliation with Square Enix, Acquire, or Nintendo.*
 
@@ -43,6 +47,9 @@ A native ARM64 Android port runtime for **Octopath Traveler II** (Nintendo Switc
 | Storage | ~6 GB free (game dump + shader cache) | 8 GB+ free |
 
 ### Installation & First Launch
+
+The following steps describe the current Octopath Traveler II donor baseline. They are not yet the SoS: FoMT launch
+path and remain documented only to preserve the technical behavior of the source foundation.
 
 1. Transfer your **Octopath Traveler II 1.0.0** base `.nsp` or `.xci` and `prod.keys` to your device.
 2. Install the **Solistia-Android** APK and grant **All Files Access** so the app can manage `Internal storage/Octopath Traveler II/` (saves, `config.txt`, translated shaders, and logs).

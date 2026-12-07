@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "nvn_vk.h"
+#include "nvn_upload_ring.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -862,7 +863,7 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
         uint64_t s_at = (g_spill_at + al - 1) & ~(al - 1);
         if (!g_spill_buf || s_at + sz > g_spill_cap) {
             StagingEntry e = alloc_or_reuse_staging(sz + al, kUploadUsage);
-            if (!e.ptr) return {};
+            if (!e.buffer || !e.ptr) return {};
             g_spill_buf = e.buffer;
             g_spill_ptr = e.ptr;
             g_spill_cap = e.cap;
@@ -882,27 +883,29 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
         return {g_spill_buf, s_at, g_spill_ptr + s_at};
     };
 
+    if (!g_ring || !g_ring_ptr || !g_ring_size) return {};
     if (size > g_ring_size / 2) {
-        if (Upload u = try_spill(size, align); u.ptr) return u;
+        if (Upload u = try_spill(size, align); u) return u;
     }
 
-    uint64_t at = (g_head + align - 1) & ~(align - 1);
-    if (at % g_ring_size + size > g_ring_size) at += g_ring_size - at % g_ring_size;  // never split: the next lap
-    while (at + size > g_tail + g_ring_size)  // the oldest submits' data is still read: wait for them
-        if (!retire_oldest()) {
-            if (Upload u = try_spill(size, align); u.ptr) return u;
-            // The submit's parts queued so far may still read its data: wait for them first.
-            if (g_current && g_current->waited < g_current->part) {
-                VkFence fences[kMaxParts];
-                wait_fences(fences, queued_fences(*g_current, g_current->part, fences));
-                g_current->waited = g_current->part;
-            }
-            log("nvn/vk: upload buffer full (%llu bytes in this submit)", (unsigned long long)(at + size - g_begin));
-            g_tail = at;  // reclaim the whole ring instead of creeping byte-by-byte
-            replay::dedup_reset();
-            break;
+    auto wait_current = [&] {
+        // The submit's parts queued so far may still read their data: wait for them first. The
+        // currently recorded part has no fence and therefore never becomes reclaimable here.
+        if (g_current && g_current->waited < g_current->part) {
+            VkFence fences[kMaxParts];
+            wait_fences(fences, queued_fences(*g_current, g_current->part, fences));
+            g_current->waited = g_current->part;
         }
-    g_head = at + size;
+    };
+    uint64_t at = 0;
+    const UploadRingDecision decision = upload_ring_reserve_pipelined(
+        size, align, g_ring_size, g_head, g_tail, [] { return retire_oldest(); }, wait_current, &at);
+    if (decision == UploadRingDecision::Spill) {
+        if (Upload u = try_spill(size, align); u) return u;
+        log("nvn/vk: pipelined upload allocation failed (%llu bytes)", (unsigned long long)size);
+        return {};
+    }
+    if (decision != UploadRingDecision::Ring) return {};
     uint64_t off = at % g_ring_size;
     return {g_ring, off, g_ring_ptr + off};
 }
@@ -1274,9 +1277,10 @@ Texture::~Texture() {
 // A host-visible buffer of its own for one big texture upload: the ring is 256 MB, and a scene load with ASTC decoded
 // to RGBA8 staged 312 MB in one submit, wrapping over its own data before the GPU had copied it (DEBUG-2 #72). Freed
 // once the submit being recorded is retired (as images in the grave). Falls back to the ring if allocation fails.
-Upload staging_alloc(uint64_t size) {
+Upload staging_alloc(uint64_t size, VkBufferUsageFlags usage, bool fallback_to_ring) {
+    const bool texture_staging = usage == VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     uint64_t s_at = (g_tex_stage_at + 15ull) & ~15ull;
-    if (g_tex_stage_buf && s_at + size <= g_tex_stage_cap) {
+    if (texture_staging && g_tex_stage_buf && s_at + size <= g_tex_stage_cap) {
         const uint64_t want_ser = g_submitted + 1;
         {
             std::lock_guard lk(g_grave_lock);
@@ -1290,8 +1294,10 @@ Upload staging_alloc(uint64_t size) {
         g_tex_stage_at = s_at + size;
         return {g_tex_stage_buf, s_at, g_tex_stage_ptr + s_at};
     }
-    StagingEntry e = alloc_or_reuse_staging(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    if (!e.ptr) return upload_alloc(size, 16);
+    StagingEntry e = alloc_or_reuse_staging(size, usage);
+    if (!e.buffer || !e.ptr)
+        return fallback_to_ring ? upload_alloc(size, 16) : Upload{};
+    if (!texture_staging) return {e.buffer, 0, e.ptr};
     const uint64_t rem_new = e.cap > size ? e.cap - size : 0;
     const uint64_t rem_old = (g_tex_stage_buf && g_tex_stage_cap > g_tex_stage_at) ? (g_tex_stage_cap - g_tex_stage_at) : 0;
     if (rem_new > rem_old) {

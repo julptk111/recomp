@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nvn_vk.h"
+#include "nvn_upload_ring.h"
 #include "platform.h"
 
 #include <nx/game.h>
@@ -765,18 +766,21 @@ uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
 
 Upload upload_alloc(uint64_t size, uint64_t align) {
     if (async_gpu()) return frame_upload_alloc(size, align);
-    uint64_t at = (g_upload_used + align - 1) & ~(align - 1);
-    if (at + size > g_upload_size) {
-        log("nvn/vk: upload buffer full (%llu + %llu bytes)", (unsigned long long)at, (unsigned long long)size);
-        at = 0;  // wraps: this submit's earlier data may be overwritten (grow the buffer when this shows)
-        replay::dedup_reset();  // shared copies may be among them
+    const UploadRingDecision decision = upload_ring_reserve_sync(size, align, g_upload_size, g_upload_used);
+    if (decision == UploadRingDecision::Spill) {
+        Upload spill = staging_alloc(size, kUploadUsage, false);
+        if (spill) return spill;
+        log("nvn/vk: synchronous upload allocation failed (%llu bytes)", (unsigned long long)size);
+        return {};
     }
-    g_upload_used = at + size;
+    if (decision != UploadRingDecision::Ring || !g_upload || !g_upload_ptr) return {};
+    const uint64_t at = g_upload_used - size;
     return {g_upload, at, g_upload_ptr + at};
 }
 
 Upload upload(const void* data, uint64_t size, uint64_t align) {
     Upload u = upload_alloc(size, align);
+    if (!u) return {};
     if (data && size) std::memcpy(u.ptr, data, size);
     return u;
 }

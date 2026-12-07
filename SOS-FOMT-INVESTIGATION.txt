@@ -1,0 +1,238 @@
+Investigasi Story of Seasons: Friends of Mineral Town (SoS: FoMT)
+====================================================================
+
+Status: investigasi read-only
+Target: hasil unpack Nintendo Switch di /storage/emulated/0/SOS FOMT/
+Repository: recomp, branch fomt
+
+Catatan penting tentang provenance
+-----------------------------------
+
+Menurut pengguna, file log yang ada di folder ini berasal dari aplikasi lain. Karena itu,
+nx.log, nx.log.prev, nvn_trace.txt, import.log, dan config.txt tidak dipakai sebagai bukti
+bahwa SoS: FoMT berhasil boot, masuk gameplay, merender, atau menjalankan audio.
+
+File-file tersebut dicatat hanya sebagai artefak turunan/artefak aplikasi dengan provenance
+yang tidak dapat dipercaya untuk audit dump game. Klaim runtime pada laporan sebelumnya yang
+hanya bersumber dari log harus dianggap tidak terkonfirmasi.
+
+Cache hasil pemrosesan seperti .import/, spirv/, pipeline cache, user/, dan save juga tidak
+dianggap sebagai bagian asli game kecuali format atau asalnya dapat dibuktikan langsung.
+
+1. Struktur dump yang terkonfirmasi
+-----------------------------------
+
+- Folder berukuran sekitar 1,1 GiB, dengan sekitar 1.080 file dan 39 direktori.
+- Struktur utama: exefs/, extract/romfs/, extract/dlc1..dlc5/, analysis/, spirv/, user/.
+- extract/romfs/ berisi direktori common, debug, dan resource.
+- resource memiliki kategori chara, item, map, message, minigame, particle, script, shader,
+  sound, dan ui.
+- File dump utama berukuran sekitar 1.008 GiB di extract/romfs/.
+- Direktori DLC yang terlihat hanya berisi file testdata kecil; keberadaan konten DLC penuh
+  tidak terkonfirmasi.
+
+2. Executable dan metadata
+---------------------------
+
+Bukti langsung:
+
+- exefs/main memiliki tipe Nintendo Switch executable (NSO), magic NSO0, ukuran 8.075.480
+  byte.
+- exefs/sdk memiliki tipe NSO, magic NSO0, ukuran 5.374.578 byte.
+- Build ID dari header NSO main: 9587AA1DA8220111.
+- Build ID dari header NSO sdk: 3AE34E689D7A35F1.
+- analysis/main.npdm memiliki magic META dan ukuran 1.508 byte.
+- .import/source.txt mencatat title ID 0100ED400EEC2000 dan label SOS Friends of Mineral Town.
+
+analysis/main.bin dan analysis/sdk.bin tersedia, tetapi hash-nya berbeda dari exefs/main dan
+exefs/sdk. Keduanya diperlakukan sebagai module image hasil pemrosesan, bukan executable NSO
+asli yang berdiri sendiri.
+
+Tidak ada file .nsp atau .xci di root folder ini. Data yang tersedia adalah hasil unpack.
+
+3. Format aset yang terlihat
+----------------------------
+
+- 469 file .lzs. Header awalnya bervariasi dan tidak memiliki magic standar tunggal yang dapat
+  dipastikan hanya dari inspeksi ini. Isi internal tidak dibongkar ulang.
+- 330 file .nvn dengan magic BNVN. Nama shader mencakup ICHIGO_*, cg_*, gretsch_*, SMAA*,
+  SpriteRender*, dan BSplineShader*.
+- 1 file resource/DebugFont.dds, format DDS BC7, 2048x1024.
+- 1 archive audio resource/sound/nx/AtkAudio.bfsar dengan magic FSAR.
+- 55 stream audio .dspadpcm.bfstm dengan magic FSTM.
+- Data custom: IchigoScriptData.bin, IchigoScriptData_Tst.bin, dan boot.bin.
+- Nama arsip .lzs menunjukkan kelompok karakter, map, item, UI, pesan, script, particle, dan
+  minigame. Format internal model/mesh/animasi/tekstur belum dapat dipastikan tanpa parsing
+  format proprietary tersebut.
+- Tidak ditemukan file standalone glTF, FBX, OBJ, PNG, KTX, atau ASTC pada hasil pencarian.
+
+4. Bukti engine/framework
+-------------------------
+
+Terkonfirmasi:
+
+- Executable mengandung simbol/strings Nintendo SDK, nn::fs, nn::audio, NVN, dan
+  nvnBootstrapLoader.
+- Shader dan data memakai banyak penanda ICHIGO.
+- IchigoScriptData.bin dan nama ichigo_message_* ada di RomFS.
+- NPDM meminta layanan Switch seperti nvdrv, fsp-srv, audren:u, audout:u, hid, dan time:u.
+
+Kesimpulan terbatas:
+
+- SoS: FoMT adalah executable native Nintendo Switch berbasis Nintendo SDK/NVN.
+- Bukti sangat kuat mengarah ke framework internal bernama/berkaitan dengan Ichigo.
+- Versi engine Ichigo tidak dapat ditentukan dari inspeksi ini.
+- Tidak ada bukti langsung bahwa game memakai Unreal Engine atau Unity.
+- String seperti fmodf atau nama audio saja tidak cukup untuk membuktikan FMOD sebagai engine.
+
+5. Data yang diperlukan oleh runtime
+-------------------------------------
+
+Untuk jalur NCE berbasis folder, data minimum yang terlihat adalah:
+
+- exefs/main dan exefs/sdk;
+- extract/romfs/;
+- user/save/ untuk save data;
+- cache shader SPIR-V bila ingin menghindari translasi saat runtime.
+
+Untuk jalur container langsung, runtime juga memerlukan NSP/XCI serta prod.keys dan mungkin
+title.keys. Container asli tidak ada di folder yang diperiksa.
+
+Keberadaan 188 file .spv dan results.tsv hanya membuktikan adanya cache turunan. Karena asal
+cache tidak diketahui, cache tersebut bukan bukti bahwa semua shader game telah dipetakan
+dengan benar oleh repository saat ini.
+
+6. Perbandingan dengan repository recomp
+-----------------------------------------
+
+Komponen generik yang secara arsitektur dapat dipakai:
+
+- NCE loader dan pemuatan ExeFS: runtime/src/main.cpp:160-233.
+- Mount/read RomFS dari folder extract/romfs: runtime/src/hle_fs.cpp:340-356 dan
+  runtime/src/hle_fs.cpp:974-995.
+- Backend NVN-over-Vulkan dan pengelolaan image/buffer.
+- Cache SPIR-V runtime: runtime/src/nvn/nvn_shaders.cpp:244-312.
+- Fallback JIT melalui libspirvharness.so: runtime/src/nvn/nvn_shaders.cpp:337-365.
+- HLE audio/AAudio pada level PCM; runtime tidak terbukti memiliki parser BFSAR/BFSTM.
+- Importer NSP/XCI generik di android/wonder/importer dapat menjadi dasar pembacaan container,
+  tetapi bukan decoder aset SoS.
+
+Komponen yang masih Octopath-spesifik dan harus diganti atau diadaptasi:
+
+- games/octopath2/game.cpp:1-28: title ID, nama game, package, data root, dan build ID
+  Octopath Traveler II.
+- games/octopath2/game.cpp:47-106: hook, label, dan asumsi UE4/Octopath.
+- games/octopath2/import/octopath2_import_jni.cpp:30-146: validasi title ID Octopath dan
+  ekstraksi shader UE4 Pak/Majesty.
+- games/octopath2/import/octopath2_shaders.cpp:1-6: parser UE4 Pak v11/Maxwell; tidak cocok
+  dengan shader NVN .nvn SoS.
+- CMakeLists.txt:276-285: importer Android hanya dibuat saat NX_GAME=octopath2.
+- games/octopath2/AndroidManifest.xml:3-25,50-56: package, label, dan nama library Octopath.
+- Launcher.java:71,256,707-715,2907-2914: nama folder, validasi build, dan pesan Octopath.
+- Mode recompiled memerlukan generated code di private/<game>/gen; generated code SoS belum
+  tersedia di checkout repository.
+
+7. Kesimpulan dan batas kepastian
+----------------------------------
+
+Dump SoS: FoMT valid secara struktur Switch: NSO, NPDM, RomFS, shader NVN, dan audio Nintendo
+terlihat langsung. Namun folder ini bercampur dengan artefak aplikasi/alat lain, sehingga log
+dan cache tidak boleh dipakai untuk menyatakan bahwa game sudah boot atau gameplay sudah stabil.
+
+Repository recomp dapat menyediakan fondasi NCE, filesystem, NVN/Vulkan, dan audio bridge.
+Integrasi SoS masih memerlukan descriptor game, build-ID dan hook yang benar, launcher/manifest
+baru, serta keputusan apakah shader akan memakai cache yang tervalidasi atau pipeline translasi
+khusus .nvn. Decoder internal .lzs/Ichigo dan audio tidak boleh diasumsikan tersedia di runtime
+generik.
+
+Tidak ada source code repository yang diubah, tidak ada file game yang diubah, dan tidak ada
+commit atau push.
+
+8. Audit kelayakan tahap NCE (temuan baru)
+-------------------------------------------
+
+Persyaratan parser NSO yang terkonfirmasi dari runtime:
+
+- runtime/src/nce/nso.cpp:79-126 mensyaratkan magic NSO0, tiga segmen yang berada dalam batas
+  file/memori, dekompresi LZ4 bila flag segmen aktif, dan marker MOD0.
+- runtime/src/nce/nso.cpp:134-222 kemudian memerlukan .dynamic, strtab/symtab, relocation,
+  serta init/fini array yang dapat dibaca.
+- Pemeriksaan `tools/probe.py` terhadap exefs/main dan exefs/sdk SoS berhasil membaca keduanya
+  sebagai NSO dan membaca seluruh symbol/relocation table. Ini adalah pemeriksaan format statis,
+  bukan bukti bahwa Android NCE sudah menjalankan game.
+- Relokasi SoS main/sdk hanya memakai tipe 257, 1025, 1026, dan 1027; tipe-tipe tersebut
+  berpadanan dengan RELATIVE, GLOB_DAT, JUMP_SLOT, dan ABS64 yang ditangani loader.cpp:394-425.
+- Pola DT_INIT yang dicari main.cpp:77-88 ditemukan pada kedua NSO. Pemeriksaan pola .tdata
+  tidak menemukan rentang data TLS yang valid pada SDK dan menghasilkan rentang nol pada main;
+  ini belum terbukti gagal karena main.cpp:268-272 memang melewati pemasangan template TLS bila
+  pola tidak ditemukan, tetapi perlu diuji saat boot.
+
+Pemuatan module dan memory:
+
+- main.cpp:160-233 pada NX_NCE memuat exefs/main dan exefs/sdk, lalu menolak boot bila salah
+  satu tidak ada atau bila jumlah module dasar kurang dari dua.
+- main SoS memiliki BSS sekitar 1.612 MiB; SDK sekitar 0,7 MiB. Dengan alignment loader, span
+  kedua module sekitar 1.648 MiB, masih di bawah arena module Android 3 GiB di memory.cpp:24-39.
+- platform_android.cpp:83-97 memakai reserve MAP_NORESERVE dan commit melalui mprotect. Jadi
+  ukuran BSS tersebut terutama reservasi virtual dan halaman menjadi resident saat disentuh,
+  tetapi penggunaan RAM aktual dapat mendekati ukuran itu. Pada perangkat RAM 3,6 GiB ini adalah
+  risiko OOM/performa P0 untuk diuji, bukan bukti bahwa pemetaan virtual pasti gagal.
+
+Build ID, NPDM, dan descriptor game:
+
+- SoS main Build ID adalah 9587AA1DA8220111; game.cpp Octopath saat ini mengharapkan
+  65619A04B8A04B10 pada game.cpp:20-28. main.cpp:235-251 akan menghentikan boot sebelum linking
+  jika descriptor tidak diganti. NX_ALLOW_ANY_BUILD/NX_IGNORE_VERSION hanya melewati pemeriksaan,
+  bukan memperbaiki hook atau ABI.
+- NPDM SoS META+0x14 bernilai 0. game.cpp saat ini mengisi system_resource_size=0x5000000;
+  loader.cpp:173-190 menggunakan nilai ini untuk keputusan VAMM dan svcGetInfo. Nilai yang salah
+  dapat mengubah perilaku nn::os, walaupun loader NSO-nya sendiri tetap dapat membaca file.
+- Program ID NPDM SoS adalah 0100ED400EEC2000, sedangkan descriptor Octopath memakai
+  0100A3501946E000. svc_process.cpp:37-39 mengembalikan descriptor tersebut kepada guest;
+  descriptor yang salah adalah hambatan kompatibilitas.
+- Hook native menggunakan nce::hook pada runtime/src/nce/nce.cpp:712-764. Hook hanya aman bila
+  alamat target, instruksi pertama, dan jarak stub cocok. game.cpp saat ini hanya mendaftarkan
+  hook fputs dan SetThreadName untuk Octopath; tidak ada hook SoS yang tervalidasi.
+
+Filesystem:
+
+- platform_android.cpp:1540-1578 menganggap jalur NCE valid bila `/exefs/main` ada dan memilih
+  root data tersebut. Folder SoS memenuhi probe itu.
+- hle_fs.cpp:347-357 memasang `data_root()/extract/romfs` sebagai mount RomFS dan
+  hle_fs.cpp:974-1003 membaca file langsung dari folder tersebut. Struktur SoS memenuhi pola
+  path yang diminta loader.
+- Hambatan praktisnya adalah descriptor/launcher Octopath: default `game::kInfo.title` dan
+  Java launcher menunjuk folder serta package Octopath. Tanpa root yang dipilih manual, aplikasi
+  tidak otomatis memilih `/storage/emulated/0/SOS FOMT`.
+
+Generated code:
+
+- CMakeLists.txt:69-85 melewati pemeriksaan generated C++ saat NX_NCE aktif; jalur NCE memang
+  tidak membutuhkan private/<game>/gen.
+- Namun CMake tetap membutuhkan games/<NX_GAME>/game.cpp (CMakeLists.txt:9-13), dan Android
+  packaging tetap membutuhkan manifest/launcher target. Karena games/fomt/game.cpp belum ada,
+  APK SoS tidak dapat dibangun dari checkout ini tanpa descriptor target baru.
+
+Ketergantungan executable SoS yang masih menjadi risiko:
+
+- Probe main menemukan 441 import, termasuk 72 nn::audio, 24 nn::fs, 16 nn::hid, 15 nn::oe,
+  8 nn::vi, 7 nn::swkbd, 5 nn::image, 4 nn::account, 4 nn::web, 3 nn::diag, 2 nn::aoc, dan
+  2 nn::settings. Seluruh import non-linker main cocok dengan export SDK SoS secara nama; ini
+  membuktikan linking antar-NSO secara statis, bukan kecukupan perilaku HLE.
+- SDK/middleware yang terdeteksi adalah NintendoWare_Atk-8_2_0-Release dan
+  NintendoSDK_NVN-8_2_0-Release. Ini berbeda dari komentar descriptor Octopath yang menyebut
+  SDK 12.3.2.0.
+- HLE runtime memiliki implementasi fs/audio/hid/vi, tetapi tidak ada registrasi langsung untuk
+  semua namespace oe/image/aoc/settings/web/diag/time/util/mem yang diimpor main. Karena banyak
+  import tersebut diekspor SDK, statusnya adalah risiko ABI/service saat eksekusi, bukan bukti
+  unresolved symbol.
+
+Status kelayakan yang dapat dibuktikan sekarang:
+
+- Format NSO, MOD0, dynamic table, relocation, init pattern, dan keberadaan main/sdk: TERKONFIRMASI
+  secara statis.
+- Jalur pembacaan exefs dan extract/romfs: KOMPATIBEL secara kode dan struktur folder.
+- Boot NCE SoS pada Android: BELUM TERBUKTI; tidak ada eksekusi C++ NCE baru pada audit ini dan
+  log aplikasi lain sengaja tidak dipakai sebagai bukti.
+- Hambatan pertama yang harus diselesaikan: descriptor SoS (program ID, system resource size,
+  Build ID, title/package/data root), lalu uji init/HLE dan tekanan RAM BSS.
