@@ -246,6 +246,7 @@ public class ImportActivity extends Activity {
                             "Unpacking completed. You can now play."
                     ));
                     setResult(RESULT_OK);
+                    finish();
                 } else {
                     status.setText(t(
                             "Error al extraer: ",
