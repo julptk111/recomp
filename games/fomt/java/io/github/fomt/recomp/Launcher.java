@@ -716,7 +716,8 @@ public class Launcher extends Activity {
     }
 
     static final String[] KNOWN_BUILDS = {
-        "5CE05588B1D56EC0"   // Detected FoMT base-game main build ID
+        // Build trigger: keep launcher and NCE runtime validation aligned.
+"5CE05588B1D56EC0"   // Detected FoMT base-game main build ID
     };
 
     String unpackValidationProblem() {
