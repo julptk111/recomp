@@ -3332,31 +3332,31 @@ public class Launcher extends Activity {
     // ---- Debug Logs Export ----
 
     private void appendCommand(StringBuilder sb, String title, String[] command) {
-        sb.append("\\n=== ").append(title).append(" ===\\n");
+        sb.append("\n=== ").append(title).append(" ===\n");
         Process process = null;
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
             try (BufferedReader br = new BufferedReader(
                     new java.io.InputStreamReader(process.getInputStream()))) {
                 String line;
-                while ((line = br.readLine()) != null) sb.append(line).append('\\n');
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
             }
             int code = process.waitFor();
-            sb.append("[exit code: ").append(code).append("]\\n");
+            sb.append("[exit code: ").append(code).append("]\n");
         } catch (Exception e) {
-            sb.append("[capture error: ").append(e.toString()).append("]\\n");
+            sb.append("[capture error: ").append(e.toString()).append("]\n");
             if (process != null) process.destroy();
         }
     }
 
     private void appendLogFile(StringBuilder sb, String title, File file, long maxBytes) {
-        sb.append("\\n=== ").append(title).append(" ===\\n");
+        sb.append("\n=== ").append(title).append(" ===\n");
         if (!file.exists()) {
-            sb.append("[not found: ").append(file.getAbsolutePath()).append("]\\n");
+            sb.append("[not found: ").append(file.getAbsolutePath()).append("]\n");
             return;
         }
         sb.append("[path: ").append(file.getAbsolutePath())
-                .append(", size: ").append(file.length()).append(" bytes]\\n");
+                .append(", size: ").append(file.length()).append(" bytes]\n");
         try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
             long length = file.length();
             long skip = Math.max(0L, length - maxBytes);
@@ -3366,14 +3366,14 @@ public class Launcher extends Activity {
                 skip -= n;
             }
             if (length > maxBytes) {
-                sb.append("[truncated: showing last ").append(maxBytes).append(" bytes]\\n");
+                sb.append("[truncated: showing last ").append(maxBytes).append(" bytes]\n");
             }
             try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(in))) {
                 String line;
-                while ((line = br.readLine()) != null) sb.append(line).append('\\n');
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
             }
         } catch (Exception e) {
-            sb.append("[read error: ").append(e.toString()).append("]\\n");
+            sb.append("[read error: ").append(e.toString()).append("]\n");
         }
     }
 
@@ -3383,18 +3383,18 @@ public class Launcher extends Activity {
             if (!dl.exists()) dl.mkdirs();
             File out = new File(dl, "fomt-log.txt");
             StringBuilder sb = new StringBuilder(256 * 1024);
-            sb.append("=== Story of Seasons: Friends of Mineral Town Recomp FULL Diagnostic Export ===\\n");
-            sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append('\\n');
+            sb.append("=== Story of Seasons: Friends of Mineral Town Recomp FULL Diagnostic Export ===\n");
+            sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append('\n');
             sb.append("Brand/product/device: ").append(Build.BRAND).append("/")
-                    .append(Build.PRODUCT).append("/").append(Build.DEVICE).append('\\n');
+                    .append(Build.PRODUCT).append("/").append(Build.DEVICE).append('\n');
             sb.append("Hardware: ").append(Build.HARDWARE).append(" | Board: ").append(Build.BOARD)
-                    .append(" | ABI: ").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append('\\n');
-            if (!detectedGpuName.isEmpty()) sb.append("Detected GPU: ").append(detectedGpuName).append('\\n');
-            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n");
-            sb.append("App: ").append(getPackageName()).append(" | PID: ").append(android.os.Process.myPid()).append('\\n');
-            sb.append("Date: ").append(new java.util.Date().toString()).append('\\n');
-            sb.append("Data directory: ").append(dataDir().getAbsolutePath()).append('\\n');
-            sb.append("Note: system memory and dumpsys sections are captured at export time, after returning to launcher.\\n");
+                    .append(" | ABI: ").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append('\n');
+            if (!detectedGpuName.isEmpty()) sb.append("Detected GPU: ").append(detectedGpuName).append('\n');
+            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+            sb.append("App: ").append(getPackageName()).append(" | PID: ").append(android.os.Process.myPid()).append('\n');
+            sb.append("Date: ").append(new java.util.Date().toString()).append('\n');
+            sb.append("Data directory: ").append(dataDir().getAbsolutePath()).append('\n');
+            sb.append("Note: system memory and dumpsys sections are captured at export time, after returning to launcher.\n");
 
             appendCommand(sb, "LOGCAT ALL BUFFERS (last 20000 lines)", new String[] {
                     "logcat", "-b", "all", "-d", "-v", "threadtime", "-t", "20000"
