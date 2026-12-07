@@ -208,7 +208,7 @@ public class ImportActivity extends Activity {
                                         if (status != null) {
                                             status.setText(message);
                                         }
-                                    } }););
+                                    } });
                                 }
 
                                 @Override
@@ -252,8 +252,8 @@ public class ImportActivity extends Activity {
                             "Unpacking failed: "
                     ) + message);
                 }
-            } }););
-        } } }, "fomt-import").start();, "fomt-import").start();
+            } });
+        } }, "fomt-import").start();
     }
 
     private void statusPost(String message) {
@@ -261,6 +261,6 @@ public class ImportActivity extends Activity {
             if (status != null) {
                 status.setText(message);
             }
-        } }););
+        } });
     }
 }
