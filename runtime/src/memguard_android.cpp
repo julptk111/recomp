@@ -1,5 +1,5 @@
 // Memory guard (Android): process memory is sampled every 2.5 s and logged every 30 s.
-// The low-RAM profile uses a 50% startup ceiling, then may rise to 60% only when Android
+// The low-RAM profile uses a 60% startup ceiling and keeps the 60% limit when Android
 // reports at least 512 MB available. Without it, the limit is NX_MEM_LIMIT_GB or 60% of RAM.
 //
 // What it reads (NX_MEMGUARD, docs/nvn/android-perf/PHASE4.md H0/H1):
@@ -104,7 +104,7 @@ void start_memory_guard() {
     }
     const uint64_t normal_limit = uint64_t(gb * double(1ull << 30));
     const uint64_t startup_limit = low_ram_start && ram > 0
-        ? uint64_t(ram * 0.50 * double(1ull << 30)) : normal_limit;
+        ? uint64_t(ram * 0.60 * double(1ull << 30)) : normal_limit;
     const uint64_t final_limit = low_ram_start && ram > 0
         ? uint64_t(ram * 0.60 * double(1ull << 30)) : normal_limit;
     const char* m = std::getenv("NX_MEMGUARD");
