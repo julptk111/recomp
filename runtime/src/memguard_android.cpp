@@ -149,9 +149,10 @@ void start_memory_guard() {
             read_ns += t1 - t0, read_max = std::max(read_max, t1 - t0);
             if (f > peak) peak = f;
             if (++ticks % 12 == 0) {
-                log("memory: %.2f GB %s (peak %.2f GB, limit %.1f GB), read avg %.2f ms, max %.2f ms",
+                log("memory: %.2f GB %s (peak %.2f GB, limit %.2f GB), read avg %.2f ms, max %.2f ms",
                     double(f) / double(1ull << 30), smaps ? "Pss (smaps)" : "resident (statm)",
-                    double(peak) / double(1ull << 30), gb, double(read_ns) / 12e6, double(read_max) / 1e6);
+                    double(peak) / double(1ull << 30), double(limit) / double(1ull << 30),
+                    double(read_ns) / 12e6, double(read_max) / 1e6);
                 read_ns = read_max = 0;
                 log("memory: anon %llu MB, file %llu MB, swapped %llu MB (VmSwap) | system: MemAvailable %llu MB, SwapFree %llu MB",
                     (unsigned long long)(kb_field("/proc/self/status", "RssAnon:") >> 10),
