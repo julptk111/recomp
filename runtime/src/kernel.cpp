@@ -527,7 +527,16 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
                 rc = 0xD001;
                 break;
             }
-            if (size > g_heap_size) commit(kHeapBase + g_heap_size, size - g_heap_size);
+            if (size > g_heap_size) {
+                const uint64_t old_size = g_heap_size;
+                const bool committed = commit(kHeapBase + g_heap_size, size - g_heap_size);
+                log("memory: svcSetHeapSize old %.1f MB -> requested %.1f MB (+%.1f MB), virtual commit %s",
+                    double(old_size) / 1048576.0, double(size) / 1048576.0,
+                    double(size - old_size) / 1048576.0, committed ? "ok" : "FAILED");
+            } else if (size < g_heap_size) {
+                log("memory: svcSetHeapSize shrink %.1f MB -> %.1f MB",
+                    double(g_heap_size) / 1048576.0, double(size) / 1048576.0);
+            }
             vm_set(kHeapBase, kHeapMax, kMemInaccessible, 0);
             if (size) vm_set(kHeapBase, size, kMemHeap, 3);
             g_heap_size = size;
