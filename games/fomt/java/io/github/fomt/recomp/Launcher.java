@@ -576,10 +576,10 @@ public class Launcher extends Activity {
     }
 
     void loadWallpaper() {
-        if (bgView != null) {
-            bgView.setWallpaperDim(wallpaperDim());
-            bgView.setAnimatedDefault(animatedDefaultWallpaper());
-        }
+        // Wallpaper support is intentionally disabled in the lightweight launcher.
+        if (bgView == null) return;
+        bgView.setWallpaperDim(wallpaperDim());
+        bgView.setAnimatedDefault(animatedDefaultWallpaper());
         final File f = wallpaperFile();
         if (!f.canRead()) {
             if (currentWallpaperBmp != null) {
@@ -743,37 +743,11 @@ public class Launcher extends Activity {
             getWindow().setAttributes(lp);
         }
         hideSystemBars();
-        OT2Feedback.setSfxEnabled(launcherSfxEnabled());
-        OT2Feedback.setHapticsEnabled(launcherHapticsEnabled());
-
         initOptions();
-        boolean playIntro = (state == null);
-        buildUi(playIntro);
-        loadWallpaper();
-        // Run audio synth, EGL GPU probe, and shader count off the UI thread for instant cold start
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                OT2Feedback.init(Launcher.this);
-                detectGpuRenderer();
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!isFinishing()) {
-                            syncOptionViews();
-                            showDriver();
-                            updateReadiness();
-                        }
-                    }
-                });
-            }
-        }, "ot2-cold-init").start();
-        if (playIntro && Build.VERSION.SDK_INT >= 31) {
-            Api31Helper.hookSplashExit(this, new Runnable() {
-                @Override
-                public void run() { startPendingIntro(); }
-            });
-        }
+        buildUi(false);
+        refresh();
+        syncOptionViews();
+        updateReadiness();
     }
 
     private void startPendingIntro() {
@@ -831,7 +805,6 @@ public class Launcher extends Activity {
         }
         hideSystemBars();
         refresh();
-        refreshShaderCountAsync();
         if (bgView != null) {
             bgView.setHostResumed(true);
             if (hasPausedOnce) bgView.nudgeCrest();
@@ -1153,10 +1126,8 @@ public class Launcher extends Activity {
         rootFrame = root;
         root.setBackgroundColor(OT2Theme.INK_VOID);
 
-        // Full-bleed Concept B HD-2D Lantern & Bokeh / Custom Wallpaper layer
-        bgView = new OT2BackgroundView(this);
-        root.addView(bgView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Plain solid background: no wallpaper renderer, sensors, or animation layer.
+        bgView = null;
 
         // Foreground two-zone landscape deck with DisplayCutout safe padding
         foregroundRoot = new LinearLayout(this);
@@ -1223,11 +1194,7 @@ public class Launcher extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        if (playIntro) {
-            introOverlay = new OT2Views.IntroOverlayView(this);
-            root.addView(introOverlay, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
+        // Skip animated intro; show the launcher immediately.
 
         setContentView(root);
         selectTab(TAB_PLAY, false);
@@ -2124,6 +2091,7 @@ public class Launcher extends Activity {
 
     private void selectTab(int idx, int targetSubTab, boolean animate) {
         if (idx < 0 || idx >= TAB_COUNT) return;
+        animate = false;
         boolean changed = (idx != activeTab);
         activeTab = idx;
         if (animate && changed) {
@@ -2183,7 +2151,7 @@ public class Launcher extends Activity {
             pinnedPlay.setVisibility(View.GONE);
         }
 
-        bgView.setSettingsMode(idx != TAB_PLAY, animate);
+        if (bgView != null) bgView.setSettingsMode(idx != TAB_PLAY, animate);
         updateAppearancePreview(animate);
 
         focusedRowIdx = 0;
@@ -2665,17 +2633,9 @@ public class Launcher extends Activity {
             overridePendingTransition(0, 0);
             return;
         }
-        if (launchOverlay != null) rootFrame.removeView(launchOverlay);
-        launchOverlay = new OT2Views.LaunchOverlayView(this);
-        rootFrame.addView(launchOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        launchOverlay.play(new Runnable() {
-            @Override
-            public void run() {
-                startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
-                overridePendingTransition(0, 0);
-            }
-        });
+        // Start the native game directly; no animated launch overlay.
+        startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
+        overridePendingTransition(0, 0);
     }
 
     private void onPlayClicked() {
