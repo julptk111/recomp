@@ -1,6 +1,9 @@
 name: Build FoMT Android APK
 
 on:
+  push:
+    branches:
+      - fomt
   workflow_dispatch:
 
 permissions:
