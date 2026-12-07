@@ -716,7 +716,7 @@ public class Launcher extends Activity {
     }
 
     static final String[] KNOWN_BUILDS = {
-        "9587AA1DA8220111"   // Detected FoMT base-game main build ID
+        "5CE05588B1D56EC0"   // Detected FoMT base-game main build ID
     };
 
     String unpackValidationProblem() {
