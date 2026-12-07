@@ -1,7 +1,12 @@
 // Process-level SVCs and state that do not touch the scheduler: svcGetInfo, thread core masks, transfer memory
 // mappings, and the initial static TLS every thread starts with. kernel.cpp dispatches to these.
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#if defined(__ANDROID__)
+#include <unistd.h>
+#endif
 #include <vector>
 
 #include <nx/game.h>
@@ -11,6 +16,65 @@
 #include "platform.h"
 
 namespace nx {
+
+namespace {
+
+// The original Switch budget is about 3.2 GiB. Advertising it unchanged on Android lets a
+// low-RAM phone's game reserve and populate more guest heap than the host can keep resident.
+// Leave 512 MiB for Android, the launcher, graphics drivers and other processes.
+constexpr uint64_t kSwitchGuestMemoryBudget = 0xCD500000ull;
+constexpr uint64_t kAndroidHostMemoryReserve = 512ull << 20;
+constexpr uint64_t kMemoryBudgetAlignment = 16ull << 20;
+
+uint64_t guest_memory_budget() {
+#if defined(__ANDROID__)
+    static const uint64_t budget = [] {
+        uint64_t available = 0;
+        FILE* f = std::fopen("/proc/meminfo", "r");
+        if (f) {
+            char line[256];
+            while (std::fgets(line, sizeof(line), f)) {
+                if (std::strncmp(line, "MemAvailable:", 13) == 0) {
+                    const uint64_t kb = std::strtoull(line + 13, nullptr, 10);
+                    if (kb <= UINT64_MAX / 1024) available = kb * 1024;
+                    break;
+                }
+            }
+            std::fclose(f);
+        }
+
+        if (available) {
+            const uint64_t usable = available > kAndroidHostMemoryReserve
+                ? available - kAndroidHostMemoryReserve : available / 2;
+            const uint64_t capped = std::min(kSwitchGuestMemoryBudget,
+                usable & ~(kMemoryBudgetAlignment - 1));
+            log("memory: Android guest budget %.0f MB from MemAvailable %.0f MB (512 MB host reserve; Switch cap %.0f MB)",
+                double(capped) / 1048576.0, double(available) / 1048576.0,
+                double(kSwitchGuestMemoryBudget) / 1048576.0);
+            return capped;
+        }
+
+        // If /proc/meminfo is unavailable, use only one quarter of physical RAM rather than
+        // falling back to the full Switch budget on an unknown Android device.
+        const long page_size = sysconf(_SC_PAGESIZE);
+        const long page_count = sysconf(_SC_PHYS_PAGES);
+        uint64_t fallback = 512ull << 20;
+        if (page_size > 0 && page_count > 0 &&
+            uint64_t(page_count) <= UINT64_MAX / uint64_t(page_size))
+            fallback = (uint64_t(page_count) * uint64_t(page_size)) / 4;
+        fallback = std::min(kSwitchGuestMemoryBudget,
+            fallback & ~(kMemoryBudgetAlignment - 1));
+        log("memory: Android guest budget %.0f MB from conservative physical-RAM fallback (MemAvailable unavailable)",
+            double(fallback) / 1048576.0);
+        return fallback;
+    }();
+    return budget;
+#else
+    return kSwitchGuestMemoryBudget;
+#endif
+}
+
+}  // namespace
 
 // ---- svcGetInfo -------------------------------------------------------------------------------------------------
 
@@ -24,15 +88,8 @@ uint64_t get_info(uint32_t type, uint32_t handle, uint64_t sub, uint32_t& rc) {
         case 3: return kAliasSize;
         case 4: return kHeapBase;
         case 5: return kHeapMax;
-        case 6: {
-            // Android currently reports the Switch application's fixed 3.2 GiB budget. Record the value so we can
-            // compare it with the phone's real MemAvailable before deciding on a host-aware cap.
-            static std::atomic<bool> reported{false};
-            if (!reported.exchange(true, std::memory_order_relaxed))
-                log("memory: guest svcGetInfo TotalMemoryAvailable = %.0f MB (fixed Switch budget; Android host budget not applied)",
-                    double(0xCD500000ull) / 1048576.0);
-            return 0xCD500000;
-        }
+        case 6:  // Android reports a host-aware budget, not the full Switch memory pool
+            return guest_memory_budget();
         case 7: return heap_size() + 0x4000000;
         case 8: return 0;  // IsCurrentProcessBeingDebugged
         case 9: return 0;  // ResourceLimit handle
@@ -49,13 +106,8 @@ uint64_t get_info(uint32_t type, uint32_t handle, uint64_t sub, uint32_t& rc) {
             static uint64_t ctx = kernel_alloc(0x1000);
             return ctx;
         }
-        case 21: {
-            static std::atomic<bool> reported{false};
-            if (!reported.exchange(true, std::memory_order_relaxed))
-                log("memory: guest svcGetInfo type 21 = %.0f MB (fixed Switch budget)",
-                    double(0xCD500000ull) / 1048576.0);
-            return 0xCD500000;
-        }
+        case 21:
+            return guest_memory_budget();
         case 22: return heap_size() + 0x4000000;
         case 23: return 1;  // IsApplication
         case 0xF0000002: return 0;  // ThreadTickCount
