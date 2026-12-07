@@ -86,7 +86,7 @@ bool driver_serves(const std::string& name) {
 
 uint64_t proc_address(CPU& c, const std::string& name) {
     if (name.empty()) return 0;
-    static const bool note_all = std::getenv("NX_NVN_REAL") != nullptr;  // record every proc's driver address
+    static const bool note_all = false;  // record every proc's driver address
     if (note_all) nvn::real_proc(c, name.c_str());
     if (hle_lookup(name.c_str())) return hle_address(name.c_str());
     if (driver_serves(name))
