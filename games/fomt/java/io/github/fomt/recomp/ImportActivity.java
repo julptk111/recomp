@@ -214,12 +214,31 @@ public class ImportActivity extends Activity {
                                 @Override
                                 public void log(String line) {
                                     android.util.Log.i("FoMTImporter", line);
+                                    appendImportLog(output, line);
                                 }
                             }
                     );
 
                     if (result != 0) {
                         error = NativeImporter.lastError();
+                    } else {
+                        File mainOut = new File(output, "exefs/main");
+                        File sdkOut = new File(output, "exefs/sdk");
+                        File marker = new File(output, ".import/complete");
+                        File romfs = new File(output, "extract/romfs");
+                        StringBuilder missing = new StringBuilder();
+                        if (!mainOut.isFile() || mainOut.length() == 0) missing.append(" exefs/main");
+                        if (!sdkOut.isFile() || sdkOut.length() == 0) missing.append(" exefs/sdk");
+                        if (!marker.isFile() || marker.length() == 0) missing.append(" .import/complete");
+                        if (!romfs.isDirectory()) missing.append(" extract/romfs");
+                        if (missing.length() > 0) {
+                            result = 2;
+                            error = "Importer returned success, but required output is missing:" + missing;
+                            appendImportLog(output, error);
+                        } else {
+                            appendImportLog(output, "verified output: exefs/main=" + mainOut.length()
+                                    + ", exefs/sdk=" + sdkOut.length() + ", RomFS directory present");
+                        }
                     }
                 } finally {
                     if (titleFd != null) {
@@ -242,8 +261,8 @@ public class ImportActivity extends Activity {
                 if (rc == 0) {
                     bar.setProgress(1000);
                     status.setText(t(
-                            "Extracción completada. Ya puedes jugar.",
-                            "Unpacking completed. You can now play."
+                            "Extracción verificada. Iniciando el juego…",
+                            "Unpack verified. Launching the game…"
                     ));
                     setResult(RESULT_OK);
                     finish();
@@ -255,6 +274,18 @@ public class ImportActivity extends Activity {
                 }
             } });
         } }, "fomt-import").start();
+    }
+
+    private void appendImportLog(File output, String line) {
+        try {
+            if (!output.isDirectory() && !output.mkdirs()) return;
+            try (java.io.FileWriter writer = new java.io.FileWriter(new File(output, "nximport.log"), true)) {
+                writer.write(line);
+                writer.write('\n');
+            }
+        } catch (Exception e) {
+            android.util.Log.w("FoMTImporter", "Could not write importer log", e);
+        }
     }
 
     private void statusPost(String message) {
