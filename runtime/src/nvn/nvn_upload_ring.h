@@ -20,7 +20,7 @@ inline UploadRingDecision upload_ring_reserve_sync(uint64_t size, uint64_t align
                                                    uint64_t& used, uint64_t* reserved_at = nullptr) {
     if (!capacity || used > capacity) return UploadRingDecision::Spill;
     const uint64_t at = upload_ring_align(used, align);
-    if (at == UINT64_MAX || size > capacity - at) return UploadRingDecision::Spill;
+    if (at == UINT64_MAX || at > capacity || size > capacity - at) return UploadRingDecision::Spill;
     if (reserved_at) *reserved_at = at;
     used = at + size;
     return UploadRingDecision::Ring;
@@ -30,7 +30,7 @@ template <typename RetireFn, typename WaitCurrentFn>
 UploadRingDecision upload_ring_reserve_pipelined(uint64_t size, uint64_t align, uint64_t capacity,
                                                  uint64_t& head, uint64_t& tail, RetireFn&& retire_oldest,
                                                  WaitCurrentFn&& wait_current, uint64_t* reserved_at = nullptr) {
-    if (!capacity || size > capacity) return UploadRingDecision::Spill;
+    if (!capacity || size > capacity || head < tail) return UploadRingDecision::Spill;
 
     uint64_t at = upload_ring_align(head, align);
     if (at == UINT64_MAX) return UploadRingDecision::Spill;
