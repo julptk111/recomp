@@ -1248,8 +1248,11 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
                 tid_str(app).c_str());
 
     // source identity: a different pair of NSPs restarts the import from scratch
+    // Bump this when the output layout/source policy changes. This forces stale ExeFS outputs
+    // and the old import journal to be rebuilt on existing installations.
     std::string ident = tid_str(app) + " " + base->src + "/" + base->name + " " + std::to_string(base->file->size) + " " +
-                        (patch ? patch->src + "/" + patch->name + " " + std::to_string(patch->file->size) : std::string("-"));
+                        (patch ? patch->src + "/" + patch->name + " " + std::to_string(patch->file->size) : std::string("-")) +
+                        " | exefs=base-v2";
     std::string root = opt.out_dir;
     std::string old_ident;
     {
@@ -1274,8 +1277,13 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
         fail("the base game holds only part of the game (the rest comes with its update): add the update NSP or XCI "
              "to the folder");
 
-    // ---- ExeFS: from the update if there is one ----
-    Nca* exe_nca = patch ? patch : base;
+    // ---- ExeFS: use the base game's executable modules ----
+    // The FoMT NCE runtime is built for the base game's 1.0.0 main build ID and,
+    // like GameImage::open() used by direct launch, deliberately ignores update ExeFS.
+    // The update is still applied to RomFS below.
+    Nca* exe_nca = base;
+    run.log("exefs: using base program %s (update ExeFS is not supported by this game build)",
+            exe_nca->name.c_str());
     int exe_sec = -1;
     for (int i = 0; i < 4; i++)
         if (exe_nca->sec[i].present && exe_nca->sec[i].partition() == 1) {
@@ -1321,6 +1329,8 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
             run.pr.item = name;
             run.report(true);
             std::vector<uint8_t> blob(pfs.begin() + long(off), pfs.begin() + long(off + size));
+            if (name == "main" && blob.size() >= 0x60 && std::memcmp(blob.data(), "NSO0", 4) == 0)
+                run.log("exefs: main NSO build ID %s", hex(blob.data() + 0x40, 8).c_str());
             std::string rel;
             std::vector<uint8_t> outb;
             if (size >= 4 && std::memcmp(blob.data(), "NSO0", 4) == 0) {
