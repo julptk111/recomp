@@ -404,26 +404,37 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
             }
             const Symbol& s = mi->symbols[r.sym];
             uint64_t target = 0;
-            if (s.type == 2 || s.imported) {
-                if (hle_lookup(s.name) && !recompiled_only(s.name)) {
-                    target = hle_address(s.name);
-                    hle++;
+#if NX_NCE
+            // nso.cpp fills these weak, linker-defined symbols with offsets from this NSO's own
+            // DT_RELA / DT_JMPREL tables. They must resolve locally, not to HLE thunks or another module.
+            const bool local_reloc_boundary =
+                s.imported && (!std::strcmp(s.name, "__rel_dyn_start") || !std::strcmp(s.name, "__rel_dyn_end") ||
+                               !std::strcmp(s.name, "__rel_plt_start") || !std::strcmp(s.name, "__rel_plt_end"));
+            if (local_reloc_boundary) target = s.value ? lm.base + s.value : 0;
+            else
+#endif
+            {
+                if (s.type == 2 || s.imported) {
+                    if (hle_lookup(s.name) && !recompiled_only(s.name)) {
+                        target = hle_address(s.name);
+                        hle++;
+                    }
                 }
-            }
-            if (!target) {
-                target = find_symbol(s.name);
-                if (target) linked++;
-            }
-            if (!target && !s.imported) target = lm.base + s.value;
-            if (!target) {
-                // Unresolved: functions get a logging stub; data stays null.
-                if (s.type == 2 || s.type == 0) target = hle_address(s.name);
-                if (missing < 64) {
-                    const char* en = std::getenv("NX_ENABLE_LOG");
-                    if (g_trace || !en || (en[0] != '0' && std::strcmp(en, "false") != 0))
-                        log("link: unresolved %s (type=%u bind=%u) in %s", s.name, s.type, s.bind, lm.info->name);
+                if (!target) {
+                    target = find_symbol(s.name);
+                    if (target) linked++;
                 }
-                missing++;
+                if (!target && !s.imported) target = lm.base + s.value;
+                if (!target) {
+                    // Unresolved: functions get a logging stub; data stays null.
+                    if (s.type == 2 || s.type == 0) target = hle_address(s.name);
+                    if (missing < 64) {
+                        const char* en = std::getenv("NX_ENABLE_LOG");
+                        if (g_trace || !en || (en[0] != '0' && std::strcmp(en, "false") != 0))
+                            log("link: unresolved %s (type=%u bind=%u) in %s", s.name, s.type, s.bind, lm.info->name);
+                    }
+                    missing++;
+                }
             }
             *slot = target + uint64_t(r.addend);
         }
