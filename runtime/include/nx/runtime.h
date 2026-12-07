@@ -63,6 +63,7 @@ void decommit(uint64_t addr, uint64_t size);
 #if defined(__ANDROID__)
 namespace plat {
 void memguard_track_bss(uint64_t addr, uint64_t size);
+void memguard_track_heap(uint64_t addr, uint64_t size);
 }
 #endif
 uint64_t kernel_alloc(uint64_t size, uint64_t align = 0x1000);  // from the kernel region
