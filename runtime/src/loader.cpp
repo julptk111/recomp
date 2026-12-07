@@ -356,6 +356,9 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
         uint64_t image = mi->data + mi->data_size;
         uint64_t size = ((mi->bss + mi->bss_size) + 0xFFF) & ~0xFFFull;
         if (!commit(mi->base, size)) fatal("cannot commit module %s", mi->name);
+#if defined(__ANDROID__)
+        memguard_track_bss(mi->base + mi->bss, mi->bss_size);
+#endif
         if (images) {  // native execution: the image the NSO reader made (nce/nso.cpp)
             std::memcpy(reinterpret_cast<void*>(mi->base), images[i], image);
         } else {
