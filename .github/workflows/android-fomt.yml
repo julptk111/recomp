@@ -1,0 +1,66 @@
+name: Android FoMT NCE APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to build
+        required: true
+        default: fomt
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fomt-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev zip unzip
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "VULKAN_SDK=/usr" >> "$GITHUB_ENV"
+
+      - name: Build FoMT NCE APK
+        run: |
+          bash android/build_apk.sh --game fomt --nce
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fomt-android-nce
+          path: private/fomt/apk_nce/fomt.apk
+          if-no-files-found: error
+          retention-days: 14
