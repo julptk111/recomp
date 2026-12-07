@@ -13,6 +13,7 @@
 //   off              no guard.
 // Each read is timed; memguard_overlap_ns tells how much of a time window a read covered (the hitch lines).
 #include <unistd.h>
+#include <malloc.h>
 
 #include <algorithm>
 #include <atomic>
@@ -93,19 +94,48 @@ void start_memory_guard() {
     double ram = double(sysconf(_SC_PHYS_PAGES)) * double(sysconf(_SC_PAGESIZE)) / double(1ull << 30);
     double gb = e ? std::atof(e) : 0.0;
     if (gb <= 0) gb = ram > 0 ? ram * 0.6 : 6.0;
-    const uint64_t limit = uint64_t(gb * double(1ull << 30));
+    const bool low_ram_start = [] {
+        const char* v = std::getenv("NX_LOW_RAM_START");
+        return v && v[0] == '1';
+    }();
+    int start_seconds = 45;
+    if (const char* s = std::getenv("NX_MEM_START_S")) {
+        const int n = std::atoi(s);
+        if (n > 0) start_seconds = std::clamp(n, 10, 180);
+    }
+    const uint64_t normal_limit = uint64_t(gb * double(1ull << 30));
+    const uint64_t startup_limit = low_ram_start && ram > 0
+        ? uint64_t(ram * 0.80 * double(1ull << 30)) : normal_limit;
+    const uint64_t final_limit = low_ram_start && ram > 0
+        ? uint64_t(ram * 0.85 * double(1ull << 30)) : normal_limit;
     const char* m = std::getenv("NX_MEMGUARD");
     const std::string mode = m ? m : "statm";
     if (mode == "off") {
         log("memory: guard off (NX_MEMGUARD=off)");
         return;
     }
-    log("memory: guard at %.1f GB (the phone has %.1f GB), source %s", gb, ram, mode.c_str());
-    std::thread([limit, gb, mode] {
+    log("memory: guard at %.1f GB (the phone has %.1f GB), source %s%s",
+        double(startup_limit) / double(1ull << 30), ram, mode.c_str(),
+        low_ram_start ? " (Low-RAM start enabled)" : "");
+    std::thread([startup_limit, final_limit, start_seconds, low_ram_start, gb, ram, mode] {
         uint64_t ticks = 0, peak = 0, read_ns = 0, read_max = 0;
+        uint64_t limit = startup_limit;
+        const uint64_t started = monotonic_ns();
+        bool startup_done = !low_ram_start;
         bool smaps = mode == "smaps" || mode == "ab";
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+            if (low_ram_start && !startup_done) {
+                // Return already-freed allocator pages during the expensive first-load phase.
+                const int released = malloc_trim(0);
+                const uint64_t elapsed = monotonic_ns() - started;
+                if (elapsed >= uint64_t(start_seconds) * 1000000000ull) {
+                    limit = final_limit;
+                    startup_done = true;
+                    log("memory: Low-RAM start complete after %d s; limit raised to %.2f GB (85%% RAM), malloc_trim=%d",
+                        start_seconds, double(limit) / double(1ull << 30), released);
+                }
+            }
             if (mode == "ab" && ticks && ticks % 16 == 0) {
                 smaps = !smaps;
                 log("memory: guard source %s -> %s", smaps ? "statm" : "smaps", smaps ? "smaps" : "statm");
@@ -131,8 +161,9 @@ void start_memory_guard() {
                     (unsigned long long)(kb_field("/proc/meminfo", "SwapFree:") >> 10));
             }
             if (f > limit) {
-                log("memory: %.2f GB is over the %.1f GB limit (NX_MEM_LIMIT_GB): stopping",
-                    double(f) / double(1ull << 30), gb);
+                log("memory: %.2f GB is over the %.2f GB limit%s: stopping",
+                    double(f) / double(1ull << 30), double(limit) / double(1ull << 30),
+                    low_ram_start && !startup_done ? " (Low-RAM startup)" : "");
                 _exit(3);
             }
         }
