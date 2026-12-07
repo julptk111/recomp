@@ -19,21 +19,29 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zip unzip
+
+      - name: Install Vulkan-Headers
+        run: |
+          git clone --depth 1 --branch v1.4.357 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          echo "VULKAN_SDK=$RUNNER_TEMP/Vulkan-Headers" >> "$GITHUB_ENV"
+
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
-      - name: Install native build dependencies
+      - name: Install Android packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libvulkan-dev
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Build FoMT NCE APK
-        env:
-          ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
-          VULKAN_SDK: /usr
         run: |
           bash android/build_apk.sh --game fomt --nce
 
