@@ -36,7 +36,12 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libvulkan-dev zip unzip
+          sudo apt-get install -y ninja-build zip unzip
+
+      - name: Install Vulkan-Headers
+        run: |
+          git clone --depth 1 --branch v1.4.357 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
+          echo "VULKAN_SDK=$RUNNER_TEMP/Vulkan-Headers" >> "$GITHUB_ENV"
 
       - name: Accept Android SDK licenses
         run: |
@@ -53,7 +58,6 @@ jobs:
 
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "VULKAN_SDK=/usr" >> "$GITHUB_ENV"
 
       - name: Build FoMT NCE APK
         run: |
