@@ -704,11 +704,19 @@ public class Launcher extends Activity {
     // ---- data validation ----
 
     boolean hasData() {
-        return new File(dataDir(), "exefs/main").canRead() || new File(dataDir(), "analysis/main.bin").canRead();
+        File main = new File(dataDir(), "exefs/main");
+        File sdk = new File(dataDir(), "exefs/sdk");
+        return main.isFile() && main.canRead() && sdk.isFile() && sdk.canRead();
+    }
+
+    boolean unpackComplete() {
+        File marker = new File(dataDir(), ".import/complete");
+        File romfs = new File(dataDir(), "extract/romfs");
+        return marker.isFile() && marker.length() > 0 && romfs.isDirectory();
     }
 
     static final String[] KNOWN_BUILDS = {
-        "9587AA1DA8220111"   // Story of Seasons: Friends of Mineral Town
+        "5CE05588B1D56EC0"   // Story of Seasons: Friends of Mineral Town 1.0.0
     };
 
     String wrongBuild() {
@@ -2627,6 +2635,7 @@ public class Launcher extends Activity {
         try {
             Os.unsetenv("NX_GAME_FD");
             Os.unsetenv("NX_GAME_NAME");
+            Os.unsetenv("NX_GAME_NSP");
         } catch (Exception ignored) {
         }
     }
@@ -2653,7 +2662,7 @@ public class Launcher extends Activity {
             return;
         }
 
-        boolean folderReady = hasData() && wrongBuild() == null;
+        boolean folderReady = hasData() && unpackComplete() && wrongBuild() == null;
 
         // Keep the unpacked build as the preferred launch source.
         if (folderReady) {
@@ -3034,7 +3043,7 @@ public class Launcher extends Activity {
         super.onActivityResult(request, result, data);
         if (request == PREPARE) {
             refresh();
-            if (result == RESULT_OK && hasData() && wrongBuild() == null) {
+            if (result == RESULT_OK && hasData() && unpackComplete() && wrongBuild() == null) {
                 clearDirectGameSource();
                 launchGameWithTransition();
             } else if (result == RESULT_OK) {
@@ -3432,6 +3441,7 @@ public class Launcher extends Activity {
                     "sh", "-c", "for f in /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/kgsl/kgsl-3d0/gpuclk /sys/class/kgsl/kgsl-3d0/max_gpuclk; do echo --- $f; cat $f 2>&1; done"
             });
 
+            appendLogFile(sb, "nximport.log (last 2 MiB)", new File(dataDir(), "nximport.log"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nx.log (last 2 MiB)", new File(dataDir(), "nx.log"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nx.log.prev (last 2 MiB)", new File(dataDir(), "nx.log.prev"), 2L * 1024L * 1024L);
             appendLogFile(sb, "crash.txt (last 2 MiB)", new File(dataDir(), "crash.txt"), 2L * 1024L * 1024L);
