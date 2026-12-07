@@ -88,7 +88,12 @@ public class ImportActivity extends Activity {
         back.setAllCaps(false);
         back.setText(t("Volver", "Back"));
         back.setVisibility(View.GONE);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
         root.addView(back);
 
         setContentView(root);
@@ -127,7 +132,7 @@ public class ImportActivity extends Activity {
         running = true;
         status.setText(t("Abriendo el archivo…", "Opening game file…"));
 
-        new Thread(() -> {
+        new Thread(new Runnable() { @Override public void run() {
             int result = 1;
             String error = "";
 
@@ -190,7 +195,7 @@ public class ImportActivity extends Activity {
                                             Math.max(0, done * 1000 / safeTotal)
                                     );
 
-                                    ui.post(() -> {
+                                    ui.post(new Runnable() { @Override public void run() {
                                         if (bar != null) {
                                             bar.setProgress(value);
                                         }
@@ -203,7 +208,7 @@ public class ImportActivity extends Activity {
                                         if (status != null) {
                                             status.setText(message);
                                         }
-                                    });
+                                    } }););
                                 }
 
                                 @Override
@@ -230,7 +235,7 @@ public class ImportActivity extends Activity {
             final int rc = result;
             final String message = error;
 
-            ui.post(() -> {
+            ui.post(new Runnable() { @Override public void run() {
                 running = false;
                 back.setVisibility(View.VISIBLE);
 
@@ -247,15 +252,15 @@ public class ImportActivity extends Activity {
                             "Unpacking failed: "
                     ) + message);
                 }
-            });
-        }, "fomt-import").start();
+            } }););
+        } } }, "fomt-import").start();, "fomt-import").start();
     }
 
     private void statusPost(String message) {
-        ui.post(() -> {
+        ui.post(new Runnable() { @Override public void run() {
             if (status != null) {
                 status.setText(message);
             }
-        });
+        } }););
     }
 }
