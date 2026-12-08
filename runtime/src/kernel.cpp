@@ -551,6 +551,7 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             break;
         case 0x04: {  // MapMemory(dst, src, size): src becomes inaccessible, so a copy behaves the same
             uint64_t dst = c.x[0], src = c.x[1], size = c.x[2];
+            { static int n04 = 0; if (n04++ < 400) log("svc MapMemory dst=%#llx src=%#llx size=%#llx", (unsigned long long)dst, (unsigned long long)src, (unsigned long long)size); }
             commit(dst, size);
             std::memcpy(reinterpret_cast<void*>(dst), reinterpret_cast<void*>(src), size);
             vm_set(dst, size, dst - kStackBase < kStackSize ? kMemStack : kMemAlias, 3);
@@ -558,6 +559,7 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
         }
         case 0x05: {  // UnmapMemory(dst, src, size)
             uint64_t dst = c.x[0], src = c.x[1], size = c.x[2];
+            { static int n05 = 0; if (n05++ < 400) log("svc UnmapMemory dst=%#llx src=%#llx size=%#llx", (unsigned long long)dst, (unsigned long long)src, (unsigned long long)size); }
             std::memcpy(reinterpret_cast<void*>(src), reinterpret_cast<void*>(dst), size);
             decommit(dst, size);
             vm_set(dst, size, kMemFree, 0);

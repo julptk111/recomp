@@ -73,6 +73,13 @@ std::shared_ptr<Service> common_state_getter() {
             uint32_t w = handheld ? 1280 : 1920, h = handheld ? 720 : 1080, rw = 0, rh = 0;
             if (const char* e = std::getenv("NX_RENDER_RES"); e && std::sscanf(e, "%ux%u", &rw, &rh) == 2 && rw >= 320 && rh >= 180)
                 w = rw, h = rh;
+            // NX_RENDER_RES=<tinggi>p (360p, 480p, 720p): lebar 16:9 dihitung otomatis
+            if (const char* e = std::getenv("NX_RENDER_RES"); e && e[0]) {
+                unsigned p = 0; char c = 0;
+                if (std::sscanf(e, "%u%c", &p, &c) == 2 && (c == 'p' || c == 'P') && p >= 180 && p <= 2160) {
+                    h = p; w = (p * 16 / 9) & ~1u;
+                }
+            }
             return std::pair<uint32_t, uint32_t>{w, h};
         }();
         s.cmds[60] = [](IpcCtx& c) {  // GetDefaultDisplayResolution

@@ -895,6 +895,35 @@ void write_crash_report(int sig, siginfo_t* info, void* uc) {
         }
     }
 #endif
+    #if defined(__aarch64__)
+    if (uc && info && reinterpret_cast<uintptr_t>(info->si_addr) < 0x10000) {
+        const mcontext_t& dm = static_cast<ucontext_t*>(uc)->uc_mcontext;
+        const int dump_regs[3] = {0, 20, 19};
+        for (int r : dump_regs) {
+            const uint64_t a = dm.regs[r];
+            if ((a >> 32) != 0x50) continue;
+            const uint64_t page = a & ~0xFFFull;
+            const uint64_t lo = (a >= page + 0x80) ? ((a - 0x80) & ~7ull) : page;
+            const uint64_t hi = (lo + 0x200 <= page + 0x1000) ? lo + 0x200 : page + 0x1000;
+            const volatile uint64_t* w = reinterpret_cast<const volatile uint64_t*>(page);
+            int zeros = 0;
+            for (int i = 0; i < 512; ++i) if (w[i] == 0) ++zeros;
+            crash_file_text("\n-- dump x");
+            crash_file_int(r);
+            crash_file_text(" page_zero_words=");
+            crash_file_int(zeros);
+            crash_file_text("/512 --\n");
+            for (uint64_t q = lo; q < hi; q += 16) {
+                crash_file_hex(q);
+                crash_file_text(": ");
+                crash_file_hex(*reinterpret_cast<const uint64_t*>(q));
+                crash_file_text(" ");
+                crash_file_hex(*reinterpret_cast<const uint64_t*>(q + 8));
+                crash_file_text("\n");
+            }
+        }
+    }
+#endif
     crash_file_text("\n=== end crash ===\n");
     (void)::fsync(g_crash_fd);
 }
