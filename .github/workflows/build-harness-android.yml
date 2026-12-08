@@ -54,6 +54,12 @@ jobs:
           mkdir -p out
           cp "$f" out/libspirvharness.so
           ls -l out
+      - name: Diagnosis AOT
+        if: failure()
+        run: |
+          dotnet --info | head -n 20
+          ls -d ~/.nuget/packages/*ilcompiler* ~/.nuget/packages/*nativeaot* ~/.nuget/packages/*bionic* || true
+          dotnet msbuild tools/maxwell/spirv_harness/SpirvHarness.csproj -p:Configuration=Release -p:RuntimeIdentifier=linux-bionic-arm64 -p:PublishAot=true -getProperty:IlcSdkPath,IlcFrameworkPath,PublishAot,SelfContained || true
       - uses: actions/upload-artifact@v4
         with:
           name: libspirvharness-arm64
