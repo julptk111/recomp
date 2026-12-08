@@ -409,7 +409,7 @@ void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListP
         cmd += step;
         if (!enabled) continue;
         if (id == downmix_id) downmixed = true;
-        if (id != sink_id) continue;
+        if (id != sink_id && !(!sdk6_hdr && id == 16 && step == 328)) continue;
         uint64_t buffers = ld<uint64_t>(cur + 0x128);
         uint32_t inputs = ld<uint32_t>(cur + 0x130);
         static bool once = false;
@@ -419,7 +419,7 @@ void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListP
                 reinterpret_cast<const char*>(cur + 0x20),
                 inputs, downmixed ? " (downmixed to stereo)" : "", samples, rate, sdk6_hdr ? 1 : 0);
         }
-        if (!buffers || !inputs || frames != kFrame) continue;
+        if (!buffers || !inputs || inputs > 6 || frames != kFrame) continue;
         auto ch = [&](uint32_t k) {
             return reinterpret_cast<const int32_t*>(buffers + uint64_t(ld<int16_t>(cur + 0x134 + 2 * k)) * frames * 4);
         };
@@ -487,17 +487,6 @@ void CommandListProcessorProcess(CPU& c) {
     static uint64_t real = find_symbol("_ZN2nn5audio3dsp20CommandListProcessor7ProcessEv");
     uint64_t proc = c.x[0];
     call(c, real);
-    static int dbg = 0;
-    if (++dbg == 200) {
-        uint64_t q = ld<uint64_t>(proc) + 0x20;
-        uint32_t n = ld<uint32_t>(proc + 0x1c);
-        for (uint32_t i = 0; i < n && i < 128 && ld<uint32_t>(q) == 0xcafebabe; i++) {
-            int16_t sz = ld<int16_t>(q + 6);
-            log("audio: DBG cmd %u en=%u id=%u size=%d", i, ld<uint8_t>(q + 4), ld<uint8_t>(q + 5), int(sz));
-            if (sz <= 0) break;
-            q += sz;
-        }
-    }
     capture_device_sink(proc);
 }
 
