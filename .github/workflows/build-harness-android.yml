@@ -22,10 +22,20 @@ jobs:
           "$SDKMANAGER" --install "ndk;28.2.13676358"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Fetch Ryubing (pinned commit)
+        timeout-minutes: 20
         run: |
-          mkdir -p private/third_party/ryubing
-          curl -fL https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz \
-            | tar -xz -C private/third_party/ryubing --strip-components=1
+          REV=a82350bb77
+          D=private/third_party/ryubing
+          for URL in https://codeberg.org/Software_arch/Ryubing.git https://git.ryujinx.app/projects/Ryubing.git; do
+            rm -rf "$D"
+            if timeout 600 git clone --filter=blob:none --no-checkout "$URL" "$D" \
+               && git -C "$D" checkout -q "$REV"; then
+              echo "fetched from $URL"
+              break
+            fi
+          done
+          test -f "$D/src/Ryujinx.Graphics.Shader/Ryujinx.Graphics.Shader.csproj"
+          git -C "$D" log -1 --oneline
       - name: Publish NativeAOT (linux-bionic-arm64)
         run: |
           LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
