@@ -61,6 +61,8 @@ jobs:
         run: |
           dotnet --info | head -n 20
           ls -d ~/.nuget/packages/*ilcompiler* ~/.nuget/packages/*nativeaot* ~/.nuget/packages/*bionic* || true
+          dotnet msbuild tools/maxwell/spirv_harness/SpirvHarness.csproj -p:Configuration=Release -p:RuntimeIdentifier=linux-bionic-arm64 -p:PublishAot=true -getItem:KnownRuntimePack | jq -c '.Items.KnownRuntimePack[] | select(.TargetFramework=="net10.0" and .Identity=="Microsoft.NETCore.App") | [.RuntimePackLabels, .RuntimePackNamePatterns, .RuntimePackRuntimeIdentifiers]' || true
+          dotnet msbuild tools/maxwell/spirv_harness/SpirvHarness.csproj -p:Configuration=Release -p:RuntimeIdentifier=linux-bionic-arm64 -p:PublishAot=true -t:ProcessFrameworkReferences -getItem:ResolvedRuntimePack,ResolvedILCompilerPack || true
           dotnet msbuild tools/maxwell/spirv_harness/SpirvHarness.csproj -p:Configuration=Release -p:RuntimeIdentifier=linux-bionic-arm64 -p:PublishAot=true -getProperty:IlcSdkPath,IlcFrameworkPath,PublishAot,SelfContained || true
       - uses: actions/upload-artifact@v4
         with:
