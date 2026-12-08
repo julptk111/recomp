@@ -586,6 +586,14 @@ uint64_t read_at(const File& file, int64_t off, uint64_t buf, uint64_t size) {
     uint64_t t0 = plat::monotonic_ns();
     uint64_t n = file.entry ? game_image()->read(*file.entry, uint64_t(off), reinterpret_cast<void*>(buf), size)
                             : plat::read_at(file.f, off, reinterpret_cast<void*>(buf), size);
+    if (size >= (1u << 20)) {
+        uint64_t end = buf + size;
+        bool hit = buf <= 0x4050cba000ull && end > 0x4050cba000ull;
+        log("fs read %s: buf=%#llx end=%#llx size=%llu n=%llu%s", file.path.c_str(),
+            (unsigned long long)buf, (unsigned long long)end,
+            (unsigned long long)size, (unsigned long long)n,
+            hit ? "  <-- COVERS ALLOCATOR STRUCT" : "");
+    }
     uint64_t ms = (plat::monotonic_ns() - t0) / 1'000'000;
     if (g_trace) log("fs: read %s at %lld size %llu -> %llu", file.path.c_str(), (long long)off, (unsigned long long)size,
                      (unsigned long long)n);
