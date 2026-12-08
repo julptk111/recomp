@@ -1685,7 +1685,15 @@ extern "C" void android_main(android_app* app) {
     const std::string own = (app && app->activity && app->activity->externalDataPath) ? app->activity->externalDataPath : shared;
     const bool has_image = (std::getenv("NX_GAME_FD") && *std::getenv("NX_GAME_FD")) ||
                            (std::getenv("NX_GAME_NSP") && *std::getenv("NX_GAME_NSP"));
-    if (!has_image && !has_data(own) && !has_all_files_access(app)) {
+    startup_marker((std::string("data check: chosen=") + chosen +
+                    " own=" + own + " shared=" + shared +
+                    " has_image=" + (has_image ? "1" : "0") +
+                    " has_data_own=" + (has_data(own) ? "1" : "0") +
+                    " has_data_shared=" + (has_data(shared) ? "1" : "0")).c_str());
+    // A valid game-data folder in shared storage does not require the app's all-files
+    // access permission. Only request that permission when neither candidate is usable.
+    if (!has_image && !has_data(own) && !has_data(shared) && !has_all_files_access(app)) {
+        startup_marker("requesting all-files access: no usable game data folder found");
         request_all_files_access(app);
         while (!has_all_files_access(app)) {  // keep the app responsive until the switch is turned on
             int events;
@@ -1695,6 +1703,7 @@ extern "C" void android_main(android_app* app) {
                 if (app->destroyRequested) _exit(0);
             }
         }
+        startup_marker("all-files access granted");
     }
     // The picked folder wins over the app's own one; else the own one (adb push), else Internal storage/<title>.
     g_root = !chosen.empty() && has_data(chosen) ? chosen : has_data(own) ? own : shared;
