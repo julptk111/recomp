@@ -488,11 +488,15 @@ void CommandListProcessorProcess(CPU& c) {
     uint64_t proc = c.x[0];
     call(c, real);
     static int dbg = 0;
-    if (dbg < 3) {
-        dbg++;
-        uint64_t c0 = ld<uint64_t>(proc) + 0x20;
-        log("audio: DBG process count=%u hdr=%08x %08x %08x", ld<uint32_t>(proc + 0x1c),
-            ld<uint32_t>(c0), ld<uint32_t>(c0 + 4), ld<uint32_t>(c0 + 8));
+    if (++dbg == 200) {
+        uint64_t q = ld<uint64_t>(proc) + 0x20;
+        uint32_t n = ld<uint32_t>(proc + 0x1c);
+        for (uint32_t i = 0; i < n && i < 128 && ld<uint32_t>(q) == 0xcafebabe; i++) {
+            int16_t sz = ld<int16_t>(q + 6);
+            log("audio: DBG cmd %u en=%u id=%u size=%d", i, ld<uint8_t>(q + 4), ld<uint8_t>(q + 5), int(sz));
+            if (sz <= 0) break;
+            q += sz;
+        }
     }
     capture_device_sink(proc);
 }
