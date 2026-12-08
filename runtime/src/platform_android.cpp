@@ -1685,15 +1685,23 @@ extern "C" void android_main(android_app* app) {
     const std::string own = (app && app->activity && app->activity->externalDataPath) ? app->activity->externalDataPath : shared;
     const bool has_image = (std::getenv("NX_GAME_FD") && *std::getenv("NX_GAME_FD")) ||
                            (std::getenv("NX_GAME_NSP") && *std::getenv("NX_GAME_NSP"));
-    startup_marker((std::string("data check: chosen=") + chosen +
+    const bool chosen_has_data = !chosen.empty() && has_data(chosen);
+    const bool own_has_data = has_data(own);
+    const bool shared_has_data = has_data(shared);
+    const int api_level = android_get_device_api_level();
+    startup_marker((std::string("data check: api=") + std::to_string(api_level) +
+                    " chosen=" + chosen +
                     " own=" + own + " shared=" + shared +
                     " has_image=" + (has_image ? "1" : "0") +
-                    " has_data_own=" + (has_data(own) ? "1" : "0") +
-                    " has_data_shared=" + (has_data(shared) ? "1" : "0")).c_str());
-    // A valid game-data folder in shared storage does not require the app's all-files
-    // access permission. Only request that permission when neither candidate is usable.
-    if (!has_image && !has_data(own) && !has_data(shared) && !has_all_files_access(app)) {
-        startup_marker("requesting all-files access: no usable game data folder found");
+                    " has_data_chosen=" + (chosen_has_data ? "1" : "0") +
+                    " has_data_own=" + (own_has_data ? "1" : "0") +
+                    " has_data_shared=" + (shared_has_data ? "1" : "0")).c_str());
+    // Android 10 and older use the legacy storage permission already checked by Launcher.
+    // isExternalStorageManager() and the MANAGE_APP_ALL_FILES_ACCESS settings page are Android 11+ only.
+    // On Android 11+, only request all-files access if no candidate game-data folder is readable.
+    if (!has_image && !chosen_has_data && !own_has_data && !shared_has_data &&
+        api_level >= 30 && !has_all_files_access(app)) {
+        startup_marker("requesting Android 11+ all-files access: no usable game data folder found");
         request_all_files_access(app);
         while (!has_all_files_access(app)) {  // keep the app responsive until the switch is turned on
             int events;
@@ -1705,8 +1713,9 @@ extern "C" void android_main(android_app* app) {
         }
         startup_marker("all-files access granted");
     }
+    startup_marker("android_main storage access gate passed");
     // The picked folder wins over the app's own one; else the own one (adb push), else Internal storage/<title>.
-    g_root = !chosen.empty() && has_data(chosen) ? chosen : has_data(own) ? own : shared;
+    g_root = chosen_has_data ? chosen : own_has_data ? own : shared;
     startup_marker((std::string("android_main selected data root=") + g_root).c_str());
 
     // Open both reports immediately after selecting the game-data folder. This makes early
