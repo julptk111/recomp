@@ -1,6 +1,7 @@
 // NVN device (docs/NVN.md, phases N2-N3). Values come from what the game checks and from the SDK's own NVN driver
 // (recompiled in sdk; NX_NVN_REAL=1 records where each of its procs lives, see nvn_trace.cpp).
 #include <atomic>
+#include <cstring>
 #include <map>
 
 #include <nx/runtime.h>
@@ -10,15 +11,54 @@ namespace nx {
 namespace {
 
 std::atomic<uint32_t> g_depth_mode{0};  // NVNdepthMode: 0 NEAR_IS_MINUS_W (NVN's default), 1 NEAR_IS_ZERO
+std::atomic<uint32_t> g_origin_mode{0};  // NVN default: lower-left; games may switch to upper-left
+
+// Minimal NVNdevice prefix used by the SDK driver. The rest of NVNdevice is opaque to the game at initialization.
+struct DeviceStorage {
+    uint32_t magic;
+    uint32_t flags;
+    uint32_t origin;
+    uint32_t depth_mode;
+    uint64_t debug_callback;
+    uint64_t debug_data;
+};
+static_assert(sizeof(DeviceStorage) == 0x20);
+constexpr uint32_t kDeviceMagic = 0x00564544;  // "DEV\0"
+
+void nvnDeviceInitialize(CPU& c) {
+    const uint64_t device = c.x[0];
+    const uint64_t builder = c.x[1];
+    if (!device) {
+        c.x[0] = 0;
+        log("nvn: DeviceInitialize rejected null device");
+        return;
+    }
+
+    const uint32_t flags = builder ? ld<uint32_t>(builder) : 0;
+    auto* storage = reinterpret_cast<DeviceStorage*>(device);
+    std::memset(storage, 0, sizeof(*storage));
+    storage->magic = kDeviceMagic;
+    storage->flags = flags;
+    storage->origin = 0;      // NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT
+    storage->depth_mode = 0;  // NVN_DEPTH_MODE_NEAR_IS_MINUS_W
+    g_origin_mode.store(0, std::memory_order_relaxed);
+    g_depth_mode.store(0, std::memory_order_relaxed);
+    c.x[0] = 1;
+    log("nvn: DeviceInitialize dev=%llx flags=%x", (unsigned long long)device, flags);
+}
+
+void nvnDeviceFinalize(CPU& c) {
+    if (c.x[0]) st<uint32_t>(c.x[0], 0);
+    log("nvn: DeviceFinalize dev=%llx", (unsigned long long)c.x[0]);
+}
 
 // nvnDeviceGetInteger(const NVNdevice*, NVNdeviceInfo pname, int* value).
-// Read out of the SDK 16.2 driver (sdk+451090: a jump table over pname 0..0x62, constants inline or from a second
-// table at sdk+440c80; see docs/nvn/API.md). 0, 1 are the API version: Wonder requires major == 55 and
-// minor >= 15 (main+5a7b48). The "provisional" ones are fields the real nvnDeviceInitialize fills in its device
-// struct; their values are placeholders until that init is read.
+// FoMT uses NintendoSDK_NVN 8.2.0, whose legacy NVN API version is 53.313 (SDK 10 and older). The 55.15
+// values belong to later SDKs such as Wonder (SDK 16) and cause older games to skip device creation.
+// Remaining capabilities are the known Tegra X1 defaults; device-dependent entries need validation as boot advances.
 const std::map<uint32_t, int32_t> kDeviceInfo = {
-    {0, 0x37},
-    {1, 0xf},
+    {0, 53},
+    {1, 313},
     {2, 0xe},
     {3, 0x10000},
     {4, 0x100},
@@ -121,8 +161,10 @@ const std::map<uint32_t, int32_t> kDeviceInfo = {
 void nvnDeviceGetInteger(CPU& c) {
     uint32_t pname = uint32_t(c.x[1]);
     auto it = kDeviceInfo.find(pname);
+    const int32_t value = it == kDeviceInfo.end() ? 0 : it->second;
     if (it == kDeviceInfo.end()) log("nvn: nvnDeviceGetInteger(%u) unknown -> 0 (lr %s)", pname, describe(c.x[30]).c_str());
-    if (c.x[2]) st<int32_t>(c.x[2], it == kDeviceInfo.end() ? 0 : it->second);
+    if (c.x[2]) st<int32_t>(c.x[2], value);
+    if (pname <= 1) log("nvn: DeviceGetInteger API_%s=%d (FoMT SDK 8.2 profile)", pname == 0 ? "MAJOR" : "MINOR", value);
 }
 
 // NVNboolean nvnDeviceRegisterFastClear{Color,Colori,Colorui,Depth}(device, value(s), format): the driver keeps a
@@ -140,7 +182,6 @@ void nvnDeviceGetDepthMode(CPU& c) { c.x[0] = g_depth_mode.load(); }
 
 // nvnDeviceSetWindowOriginMode(device, NVNwindowOriginMode) / Get: 1 is upper-left (Wonder, P5R), 0 is lower-left
 // (OpenGL-style Y-up origin, Metroid Prime Remastered).
-std::atomic<uint32_t> g_origin_mode{1};
 void nvnDeviceSetWindowOriginMode(CPU& c) {
     uint32_t mode = uint32_t(c.x[1]);
     g_origin_mode = mode;
@@ -155,6 +196,8 @@ bool clip_z_minus_one() { return g_depth_mode.load(std::memory_order_relaxed) ==
 bool window_origin_lower_left() { return g_origin_mode.load(std::memory_order_relaxed) == 0; }
 }  // namespace nvn
 
+NX_HLE("nvnDeviceInitialize", nvnDeviceInitialize);
+NX_HLE("nvnDeviceFinalize", nvnDeviceFinalize);
 NX_HLE("nvnDeviceGetInteger", nvnDeviceGetInteger);
 NX_HLE("nvnDeviceRegisterFastClearColor", nvnDeviceRegisterFastClear);
 NX_HLE("nvnDeviceRegisterFastClearColori", nvnDeviceRegisterFastClear);
