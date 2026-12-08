@@ -41,6 +41,8 @@ jobs:
           LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
           export PATH="$LLVM/bin:$PATH"
           export ObjCopyName=llvm-objcopy
+          echo '{"sdk":{"version":"10.0.401","rollForward":"latestPatch"}}' > global.json
+          dotnet --version
           dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj \
             -c Release -r linux-bionic-arm64 \
             -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library \
