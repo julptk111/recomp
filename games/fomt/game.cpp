@@ -9,7 +9,7 @@ const game::Info game::kInfo = {
     "io.github.fomt.recomp",
     "private/fomt",
     0,
-    "9587AA1DA8220111"
+    "5CE05588B1D56EC0"
 };
 
 // FoMT-specific startup hooks. Keep them empty until game-specific patches are needed.
