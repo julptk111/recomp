@@ -45,7 +45,7 @@ jobs:
           dotnet --version
           dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj \
             -c Release -r linux-bionic-arm64 \
-            -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library \
+            -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library -p:PublishAotUsingRuntimePack=true -p:DisableUnsupportedError=true \
             -p:NxBuildDir=spirv_harness_android \
             -p:CppCompilerAndLinker=clang \
             -p:SysRoot="$LLVM/sysroot"
