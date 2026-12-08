@@ -1792,7 +1792,7 @@ public class Launcher extends Activity {
         // Sub 3: About & Credits
         int aboutStart = list.getChildCount();
         addActionRow(list,
-                "Solistia-Android  " + buildVersionStamp(),
+                "MineralTown-Android  " + buildVersionStamp(),
                 "By Chakeyy/xgHinata",
                 t("CRÉDITOS", "CREDITS"),
                 new View.OnClickListener() {
@@ -1986,7 +1986,7 @@ public class Launcher extends Activity {
     }
 
     private void showCreditsDialog() {
-        String title = "SOLISTIA-ANDROID  " + buildVersionStamp();
+        String title = "MINERALTOWN-ANDROID  " + buildVersionStamp();
         String msg = "By Chakeyy/xgHinata\n\n"
                 + t("Chakeyy - Optimización, correcciones UE4/NVN, CAS 5-tap, rediseño del lanzador y mantenimiento.\n"
                         + "xg-hinata - Arranque inicial del motor y correcciones tempranas (traspasado a Chakeyy).\n\n"

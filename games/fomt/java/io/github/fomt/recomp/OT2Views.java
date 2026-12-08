@@ -81,7 +81,7 @@ final class OT2Views {
             textPaint.setLetterSpacing(0.14f);
             textPaint.setTextSize(15f * d);
             textPaint.setColor(OT2Theme.IVORY);
-            c.drawText("OCTOPATH", left, 19 * d, textPaint);
+            c.drawText("MINERAL TOWN", left, 19 * d, textPaint);
 
             textPaint.setTypeface(OT2Theme.serifRegular());
             textPaint.setLetterSpacing(0.22f);

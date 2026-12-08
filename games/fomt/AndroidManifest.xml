@@ -29,7 +29,7 @@
         <activity
             android:name=".Launcher"
             android:exported="true"
-            android:theme="@style/OT2LauncherTheme"
+            android:theme="@style/Fullscreen"
             android:screenOrientation="sensorLandscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -41,7 +41,7 @@
             android:name=".ImportActivity"
             android:exported="false"
             android:process=":import"
-            android:theme="@style/OT2LauncherTheme"
+            android:theme="@style/Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 

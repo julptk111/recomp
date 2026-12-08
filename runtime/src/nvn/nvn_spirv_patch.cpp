@@ -90,41 +90,69 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
     std::map<uint32_t, uint32_t> location;               // id -> Location
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> ints;  // (width, signed) -> id
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> vecs;  // (component, count) -> id
-    std::map<std::pair<uint32_t, uint32_t>, uint32_t> ptrs;  // (storage, pointee) -> id
+    std::map<uint32_t, std::pair<uint32_t, uint32_t>> ptrs;  // ptr id -> (storage, pointee)
+    std::map<std::pair<uint32_t, uint32_t>, uint32_t> ptr_by_key; // (storage, pointee) -> ptr id
     std::map<uint32_t, size_t> defined_at;               // type id -> word index
     uint32_t f32 = 0;
+    size_t first_func = in.size();
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
         if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationLocation) location[w[1]] = w[3];
         else if (n.op == OpTypeInt && n.len == 4) ints[{w[2], w[3]}] = w[1];
         else if (n.op == OpTypeFloat && n.len == 3 && w[2] == 32) f32 = w[1];
         else if (n.op == OpTypeVector && n.len == 4) vecs[{w[2], w[3]}] = w[1];
-        else if (n.op == OpTypePointer && n.len == 4) ptrs[{w[2], w[3]}] = w[1];
+        else if (n.op == OpTypePointer && n.len == 4) {
+            ptrs[w[1]] = {w[2], w[3]};
+            ptr_by_key[{w[2], w[3]}] = w[1];
+        }
         if (n.op >= OpTypeInt && n.op <= OpTypePointer) defined_at[w[1]] = n.at;
+        if (n.op == OpFunction && first_func == in.size()) first_func = n.at;
     }
     if (!f32) return false;
-    uint32_t v4f = vecs.count({f32, 4}) ? vecs[{f32, 4}] : 0;
-    uint32_t ptr_v4f = v4f && ptrs.count({StorageInput, v4f}) ? ptrs[{StorageInput, v4f}] : 0;
-    if (!ptr_v4f) return false;
 
-    // The input variables to change, and the types they need (added before the first function when missing).
-    std::map<uint32_t, uint32_t> patched;  // variable or access chain id -> signedness (0 unsigned, 1 signed)
-    size_t insert_at = in.size();          // the new types go right before the first patched variable
+    std::map<uint32_t, uint32_t> ptr_to_comp_count;
+    if (auto it = ptr_by_key.find({StorageInput, f32}); it != ptr_by_key.end()) {
+        ptr_to_comp_count[it->second] = 1;
+    }
+    for (uint32_t c = 2; c <= 4; c++) {
+        if (vecs.count({f32, c})) {
+            uint32_t vc = vecs[{f32, c}];
+            if (auto it = ptr_by_key.find({StorageInput, vc}); it != ptr_by_key.end()) {
+                ptr_to_comp_count[it->second] = c;
+            }
+        }
+    }
+    if (ptr_to_comp_count.empty()) return false;
+
+    // Input variables to change (scalar float or vec2/vec3/vec4 in StorageInput).
+    std::map<uint32_t, uint32_t> patched;    // variable or access chain id -> signedness (0 unsigned, 1 signed)
+    std::map<uint32_t, uint32_t> var_count;  // variable id -> component count (1..4)
+    size_t insert_at = first_func;
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
-        if (n.op != OpVariable || n.len < 4 || w[3] != StorageInput || w[1] != ptr_v4f) continue;
+        if (n.op != OpVariable || n.len < 4 || w[3] != StorageInput) continue;
+        auto pit = ptr_to_comp_count.find(w[1]);
+        if (pit == ptr_to_comp_count.end()) continue;
         auto l = location.find(w[2]);
         if (l == location.end() || l->second >= 16 || !kinds[l->second]) continue;
         patched[w[2]] = kinds[l->second] == 2 ? 1 : 0;
+        var_count[w[2]] = pit->second;
         insert_at = std::min(insert_at, n.at);
     }
     if (patched.empty()) return false;
+
     std::vector<uint32_t> types;
-    struct Types { uint32_t scalar, vec4, ptr_scalar, ptr_vec4; } t[2] = {};
-    bool ok = true;  // false if an existing type we reuse is declared after the insertion point
+    struct Types { uint32_t scalar, vec[5], ptr_scalar, ptr_vec[5]; } t[2] = {};
+    bool ok = true;
     for (uint32_t s = 0; s < 2; s++) {
         bool used = false;
-        for (auto& p : patched) used |= p.second == s;
+        uint32_t max_c = 1;
+        for (auto& p : patched) {
+            if (p.second == s) {
+                used = true;
+                max_c = std::max(max_c, var_count[p.first]);
+            }
+        }
         if (!used) continue;
         auto get = [&](auto& table, std::pair<uint32_t, uint32_t> key, uint32_t op, uint32_t a, uint32_t b) {
             auto it = table.find(key);
@@ -138,9 +166,11 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
             return id;
         };
         t[s].scalar = get(ints, {32, s}, OpTypeInt, 32, s);
-        t[s].vec4 = get(vecs, {t[s].scalar, 4}, OpTypeVector, t[s].scalar, 4);
-        t[s].ptr_scalar = get(ptrs, {StorageInput, t[s].scalar}, OpTypePointer, StorageInput, t[s].scalar);
-        t[s].ptr_vec4 = get(ptrs, {StorageInput, t[s].vec4}, OpTypePointer, StorageInput, t[s].vec4);
+        t[s].ptr_scalar = get(ptr_by_key, {StorageInput, t[s].scalar}, OpTypePointer, StorageInput, t[s].scalar);
+        for (uint32_t c = 2; c <= max_c; c++) {
+            t[s].vec[c] = get(vecs, {t[s].scalar, c}, OpTypeVector, t[s].scalar, c);
+            t[s].ptr_vec[c] = get(ptr_by_key, {StorageInput, t[s].vec[c]}, OpTypePointer, StorageInput, t[s].vec[c]);
+        }
     }
 
     if (!ok) return false;
@@ -149,22 +179,23 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
         if (n.at == insert_at) out.insert(out.end(), types.begin(), types.end());
         std::vector<uint32_t> w(in.begin() + n.at, in.begin() + n.at + n.len);
         if (n.op == OpVariable && patched.count(w[2])) {
-            w[1] = t[patched[w[2]]].ptr_vec4;
+            uint32_t s = patched[w[2]];
+            uint32_t c = var_count[w[2]];
+            w[1] = (c > 1) ? t[s].ptr_vec[c] : t[s].ptr_scalar;
         } else if ((n.op == OpAccessChain || n.op == OpInBoundsAccessChain) && n.len >= 4 && patched.count(w[3])) {
             uint32_t s = patched[w[3]];
             if (n.len == 4) return false;  // a chain with no index: not produced by the translator
-            w[1] = t[s].ptr_scalar;  // one index into a vec4: a scalar
+            w[1] = t[s].ptr_scalar;  // one index into a vector: a scalar
             patched[w[2]] = s;
         } else if (n.op == OpLoad && n.len >= 4 && patched.count(w[3])) {
             uint32_t s = patched[w[3]], type = w[1], result = w[2], loaded = bound++;
-            w[1] = type == v4f ? t[s].vec4 : t[s].scalar;
+            uint32_t c = var_count.count(w[3]) ? var_count[w[3]] : 4u;
+            w[1] = (c > 1 && vecs.count({f32, c}) && type == vecs[{f32, c}]) ? t[s].vec[c] : t[s].scalar;
             w[2] = loaded;
             out.insert(out.end(), w.begin(), w.end());
             out.insert(out.end(), {(4u << 16) | OpBitcast, type, result, loaded});
             continue;
         } else if (n.op == 62 || n.op == 63 || n.op == 57 || n.op == 83 || n.op == 67) {
-            // OpStore, OpCopyMemory, OpFunctionCall, OpCopyObject, OpPtrAccessChain on a patched pointer would keep
-            // the float type (the translator emits none of them for inputs): leave this module as it is.
             for (uint32_t k = 1; k < n.len; k++)
                 if (patched.count(w[k])) return false;
         }
