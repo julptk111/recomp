@@ -1,4 +1,3 @@
-#include <fcntl.h>
 #include <cstdlib>
 // Android host (NativeActivity): memory (mmap at fixed addresses), pthreads, the app's window (ANativeWindow),
 // game controllers + touch, AAudio, the Vulkan loader and android surface, a signal crash handler and
@@ -902,17 +901,6 @@ void write_crash_report(int sig, siginfo_t* info, void* uc) {
 
 void crash(int sig, siginfo_t* info, void* uc) {
     if ((sig == SIGSEGV || sig == SIGBUS) && info && nx::plat::write_watch_fault(info->si_addr)) return;  // write_watch.cpp
-    // Uji fomt: objek dengan vtable nol di main+31bf04, lewati pemanggilan destructor.
-    if (sig == SIGSEGV && uc) {
-        mcontext_t& mc = static_cast<ucontext_t*>(uc)->uc_mcontext;
-        if (mc.pc == 0x400041bf04ull && mc.regs[8] == 0 &&
-            *reinterpret_cast<const uint32_t*>(mc.pc) == 0xf9400508u) {
-            int fd = open("/storage/emulated/0/SOS FOMT/skip.txt", O_WRONLY | O_CREAT | O_APPEND, 0660);
-            if (fd >= 0) { ssize_t w = write(fd, "skip\n", 5); (void)w; close(fd); }
-            mc.pc += 8;
-            return;
-        }
-    }
     write_crash_report(sig, info, uc);
     char tname[32] = "?";
     pthread_getname_np(pthread_self(), tname, sizeof(tname));
