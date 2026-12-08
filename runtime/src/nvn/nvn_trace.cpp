@@ -72,8 +72,17 @@ void trace_stub(CPU& c) {
         }
     }
     if (n == 1) log("nvn: first call of %s (lr %s)", name, describe(c.x[30]).c_str());
+    // Keep the device-init failure path visible in nx.log; the separate trace file is not always accessible.
+    if (std::strcmp(name, "nvnDeviceInitialize") == 0) {
+        log("nvn: nvnDeviceInitialize STUB args dev=%llx builder=%llx flags=%llx a3=%llx a4=%llx a5=%llx lr=%s",
+            (unsigned long long)c.x[0], (unsigned long long)c.x[1], (unsigned long long)c.x[2],
+            (unsigned long long)c.x[3], (unsigned long long)c.x[4], (unsigned long long)c.x[5],
+            describe(c.x[30]).c_str());
+    }
     // Initialize functions return NVNboolean: false would make the engine give up at the first object.
     c.x[0] = std::strstr(name, "Initialize") ? 1 : 0;
+    if (std::strcmp(name, "nvnDeviceInitialize") == 0)
+        log("nvn: nvnDeviceInitialize STUB return=%llu", (unsigned long long)c.x[0]);
 }
 
 // Builders, state objects and texture views only store and return fields: the driver's own code serves them.
@@ -88,9 +97,17 @@ uint64_t proc_address(CPU& c, const std::string& name) {
     if (name.empty()) return 0;
     static const bool note_all = false;  // record every proc's driver address
     if (note_all) nvn::real_proc(c, name.c_str());
-    if (hle_lookup(name.c_str())) return hle_address(name.c_str());
-    if (driver_serves(name))
-        if (uint64_t real = nvn::real_proc(c, name.c_str())) return real;
+    if (hle_lookup(name.c_str())) {
+        if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> registered HLE");
+        return hle_address(name.c_str());
+    }
+    if (driver_serves(name)) {
+        if (uint64_t real = nvn::real_proc(c, name.c_str())) {
+            if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> SDK driver %s", describe(real).c_str());
+            return real;
+        }
+    }
+    if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> trace_stub (fallback)");
     return hle_address_or(name.c_str(), trace_stub);
 }
 
