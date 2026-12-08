@@ -29,6 +29,15 @@ constexpr uint64_t kMemoryBudgetAlignment = 16ull << 20;
 uint64_t guest_memory_budget() {
 #if defined(__ANDROID__)
     static const uint64_t budget = [] {
+        if (const char* o = std::getenv("NX_GUEST_MEM_MB")) {
+            const uint64_t mb = std::strtoull(o, nullptr, 10);
+            if (mb >= 256) {
+                const uint64_t forced = std::min(kSwitchGuestMemoryBudget,
+                    (mb << 20) & ~(kMemoryBudgetAlignment - 1));
+                log("memory: guest budget forced to %.0f MB (NX_GUEST_MEM_MB)", double(forced) / 1048576.0);
+                return forced;
+            }
+        }
         uint64_t available = 0;
         FILE* f = std::fopen("/proc/meminfo", "r");
         if (f) {
