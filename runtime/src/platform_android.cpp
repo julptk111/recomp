@@ -916,6 +916,46 @@ void crash(int sig, siginfo_t* info, void* uc) {
             for (int k = 0; k < 32; k += 4)
                 nx::log("  x%-2d %016llx %016llx %016llx %016llx", k, (unsigned long long)fault.x[k],
                         (unsigned long long)fault.x[k + 1], (unsigned long long)fault.x[k + 2], (unsigned long long)fault.x[k + 3]);
+
+            // A guest SIGSEGV can be caused by either a bad guest pointer or a missing host mapping.
+            // Record the runtime's actual (possibly relocated) guest ranges and the fault's region.
+            const uint64_t fault_addr = info ? reinterpret_cast<uint64_t>(info->si_addr) : 0;
+            const uint64_t current_heap_size = nx::heap_size();
+            const char* fault_region = "outside tracked guest regions";
+            uint64_t region_base = 0, region_size = 0;
+            auto contains = [fault_addr](uint64_t base, uint64_t size) {
+                return fault_addr >= base && fault_addr - base < size;
+            };
+            if (contains(nx::kHeapBase, nx::kHeapMax)) {
+                fault_region = "heap"; region_base = nx::kHeapBase; region_size = nx::kHeapMax;
+            } else if (contains(nx::kAliasBase, nx::kAliasSize)) {
+                fault_region = "alias"; region_base = nx::kAliasBase; region_size = nx::kAliasSize;
+            } else if (contains(nx::kStackBase, nx::kStackSize)) {
+                fault_region = "stack"; region_base = nx::kStackBase; region_size = nx::kStackSize;
+            } else if (contains(nx::kKernelBase, nx::kKernelSize)) {
+                fault_region = "kernel"; region_base = nx::kKernelBase; region_size = nx::kKernelSize;
+            } else if (contains(nx::kThunkBase, nx::kThunkSize)) {
+                fault_region = "thunk"; region_base = nx::kThunkBase; region_size = nx::kThunkSize;
+            } else if (contains(nx::kModuleBase, 0xC0000000ull)) {
+                fault_region = "module arena"; region_base = nx::kModuleBase; region_size = 0xC0000000ull;
+            }
+            nx::log("  fault region: %s base=%llx size=%llx offset=%llx; heap base=%llx committed=%llx",
+                    fault_region, (unsigned long long)region_base, (unsigned long long)region_size,
+                    (unsigned long long)(region_base ? fault_addr - region_base : 0),
+                    (unsigned long long)nx::kHeapBase, (unsigned long long)current_heap_size);
+            nx::log("  guest ranges: modules=%llx heap=%llx alias=%llx+%llx stack=%llx+%llx kernel=%llx+%llx thunk=%llx+%llx",
+                    (unsigned long long)nx::kModuleBase, (unsigned long long)nx::kHeapBase,
+                    (unsigned long long)nx::kAliasBase, (unsigned long long)nx::kAliasSize,
+                    (unsigned long long)nx::kStackBase, (unsigned long long)nx::kStackSize,
+                    (unsigned long long)nx::kKernelBase, (unsigned long long)nx::kKernelSize,
+                    (unsigned long long)nx::kThunkBase, (unsigned long long)nx::kThunkSize);
+
+            // Dump the AArch64 instructions around the precise faulting guest PC. This is read-only and
+            // lets the next diagnostic identify the exact register+offset used by the failing load/store.
+            for (int off = -16; off <= 16; off += 4) {
+                const uint64_t at = pc + static_cast<int64_t>(off);
+                nx::log("  guest_insn %+d %s = %08x", off, nx::describe(at).c_str(), nx::ld<uint32_t>(at));
+            }
             nx::backtrace(fault);
         }
     }
