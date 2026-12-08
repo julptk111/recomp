@@ -1323,9 +1323,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_io_github_belmantegu_wonderrecomp_GameAc
 extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* saved, size_t size) {
     g_activity = activity;
     if (activity->internalDataPath) nx::plat::g_internal_dir = activity->internalDataPath;
-    startup_marker("ANativeActivity_onCreate reached");
+    nx::plat::startup_marker("ANativeActivity_onCreate reached");
     if (activity->externalDataPath)
-        startup_marker((std::string("externalDataPath=") + activity->externalDataPath).c_str());
+        nx::plat::startup_marker((std::string("externalDataPath=") + activity->externalDataPath).c_str());
     if (g_ui_pipe[0] < 0 && pipe2(g_ui_pipe, O_NONBLOCK | O_CLOEXEC) == 0)
         ALooper_addFd(ALooper_forThread(), g_ui_pipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, on_ui_request, nullptr);
     glue_ANativeActivity_onCreate(activity, saved, size);
