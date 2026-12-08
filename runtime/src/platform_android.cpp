@@ -1737,6 +1737,9 @@ static bool has_data(const std::string& root) { return access((root + kDataProbe
 extern "C" void android_main(android_app* app) {
     using namespace nx::plat;
     startup_marker("android_main entered");
+    setenv("NX_CMD_DROPS", "1", 0);
+    setenv("NX_CHECK_VERTS", "1", 0);
+    setenv("NX_TRACE_SKIN", "1", 0);
     g_app = app;
     if (app && app->activity && app->activity->internalDataPath && g_internal_dir.empty()) {
         g_internal_dir = app->activity->internalDataPath;
