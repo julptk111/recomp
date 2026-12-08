@@ -1,6 +1,9 @@
 name: build-harness-android
 on:
   workflow_dispatch:
+  push:
+    branches: [fomt]
+    paths: ['.github/workflows/build-harness-android.yml']
 jobs:
   harness:
     runs-on: ubuntu-24.04
