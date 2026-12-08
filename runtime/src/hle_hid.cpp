@@ -309,8 +309,51 @@ void IsVibrationPermitted(CPU& c) { c.x[0] = vibration_permitted() ? 1 : 0; }
 // 202 {u32 handle; u32 pad; u64 aruid} -> VibrationValue, 204 {bool permitted} (PermitVibration), 205 -> bool
 // (IsVibrationPermitted), 206 {u64 aruid} with the handles and values in the first two input buffers, 211 {u32 handle}
 // -> bool. Everything else succeeds with no output (the npad itself is HLE above).
+// The SDK creates nn::hid::IAppletResource and maps its 0x40000-byte shared memory during startup.
+// Returning an empty success for IHidServer cmd 0 leaves the SDK's shared pointer null and crashes in
+// SharedMemoryAccessor::Activate.
+constexpr uint64_t kHidSharedMemorySize = 0x40000;
+
+std::shared_ptr<KSharedMemory> hid_shared_memory() {
+    static std::shared_ptr<KSharedMemory> memory = [] {
+        auto result = make_shared_memory("hid", kHidSharedMemorySize);
+        std::memset(reinterpret_cast<void*>(result->host), 0, size_t(kHidSharedMemorySize));
+        return result;
+    }();
+    return memory;
+}
+
+std::shared_ptr<Service> make_hid_applet_resource(const std::shared_ptr<KSharedMemory>& memory) {
+    auto resource = std::make_shared<Service>("hid:IAppletResource");
+    resource->cmds[0] = [memory](IpcCtx& c) {
+        uint32_t handle = handle_add(memory);
+        c.out_copy.push_back(handle);
+        log("hid: IAppletResource::GetSharedMemoryHandle -> %x", handle);
+        return 0u;
+    };
+    return resource;
+}
+
 ServiceRegistrar r_hid("hid", [] {
     auto s = std::make_shared<Service>("hid");
+    s->cmds[0] = [](IpcCtx& c) {  // CreateAppletResource(u64 aruid, pid) -> IAppletResource
+        auto memory = hid_shared_memory();
+        c.push_object(make_hid_applet_resource(memory));
+        log("hid: CreateAppletResource pid=%llx aruid=%llx",
+            (unsigned long long)c.pid, (unsigned long long)c.arg<uint64_t>(0));
+        return 0u;
+    };
+    // SDK 8.2 startup activation commands. The input state itself is supplied by the HLE API below.
+    s->cmds[91] = [](IpcCtx& c) {  // ActivateGesture(u32 flags, u64 aruid)
+        log("hid: ActivateGesture flags=%x aruid=%llx", c.arg<uint32_t>(0),
+            (unsigned long long)c.arg<uint64_t>(8));
+        return 0u;
+    };
+    s->cmds[103] = [](IpcCtx& c) {  // ActivateNpad(u32 revision, u64 aruid)
+        log("hid: ActivateNpad revision=%u aruid=%llx", c.arg<uint32_t>(0),
+            (unsigned long long)c.arg<uint64_t>(8));
+        return 0u;
+    };
     s->cmds[201] = [](IpcCtx& c) {  // SendVibrationValue
         NX_VIB_FIRST_CALL("hid 201 SendVibrationValue");
         if (c.in_size >= 20) send_values(reinterpret_cast<uint64_t>(c.in), reinterpret_cast<uint64_t>(c.in + 4), 1);
