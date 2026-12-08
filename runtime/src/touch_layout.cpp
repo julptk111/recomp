@@ -81,6 +81,7 @@ struct Layout {
 const Layout kLayouts[] = {
     {"wonder", kWonder, std::size(kWonder), false, kY, 0.15f, 0.72f},
     {"p5r", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},
+    {"fomt", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},
     {"dread", kP5R, std::size(kP5R), false, 0, 0.15f, 0.76f},
     {"prime", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},
     {"fe3h", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},

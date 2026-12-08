@@ -106,6 +106,12 @@ extra_libs=()
 if [ "$game" = "fomt" ]; then
     targets+=("fomtimport")
     extra_libs+=("$build/libfomtimport.so")
+    fomt_harness="$root/android/prebuilt/arm64-v8a/libspirvharness.so"
+    if [ -f "$fomt_harness" ]; then
+        extra_libs+=("$fomt_harness")
+    else
+        echo "WARNING: missing $fomt_harness (FoMT renders black without it)" >&2
+    fi
 fi
 if [ "$nce" = 1 ] && { [ "$game" = "p5r" ] || [ "$game" = "dread" ] || [ "$game" = "prime" ] || [ "$game" = "fe3h" ] || [ "$game" = "octopath2" ]; }; then
     harness="$root/private/build/spirv_harness_android/libspirvharness.so"

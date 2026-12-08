@@ -487,6 +487,13 @@ void CommandListProcessorProcess(CPU& c) {
     static uint64_t real = find_symbol("_ZN2nn5audio3dsp20CommandListProcessor7ProcessEv");
     uint64_t proc = c.x[0];
     call(c, real);
+    static int dbg = 0;
+    if (dbg < 3) {
+        dbg++;
+        uint64_t c0 = ld<uint64_t>(proc) + 0x20;
+        log("audio: DBG process count=%u hdr=%08x %08x %08x", ld<uint32_t>(proc + 0x1c),
+            ld<uint32_t>(c0), ld<uint32_t>(c0 + 4), ld<uint32_t>(c0 + 8));
+    }
     capture_device_sink(proc);
 }
 
