@@ -3487,6 +3487,7 @@ public class Launcher extends Activity {
             appendLogFile(sb, "nximport.log (last 2 MiB)", new File(dataDir(), "nximport.log"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nx.log (last 2 MiB)", new File(dataDir(), "nx.log"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nx.log.prev (last 2 MiB)", new File(dataDir(), "nx.log.prev"), 2L * 1024L * 1024L);
+            appendLogFile(sb, "native startup marker (last 256 KiB)", new File(getFilesDir(), "fomt_native_startup.txt"), 256L * 1024L);
             appendLogFile(sb, "crash.txt (last 2 MiB)", new File(dataDir(), "crash.txt"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nvn_diagnostic.txt (last 2 MiB)", new File(dataDir(), "nvn_diagnostic.txt"), 2L * 1024L * 1024L);
             appendLogFile(sb, "config.txt", new File(dataDir(), "config.txt"), 256L * 1024L);

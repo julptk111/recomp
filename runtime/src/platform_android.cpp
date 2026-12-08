@@ -74,6 +74,18 @@ namespace {
 android_app* g_app = nullptr;
 std::string g_root;
 std::string g_internal_dir;  // ANativeActivity::internalDataPath (the imported GPU driver lives under it)
+
+void startup_marker(const char* line) {
+    if (g_internal_dir.empty()) return;
+    const std::string path = g_internal_dir + "/fomt_native_startup.txt";
+    const int fd = ::open(path.c_str(), O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    const size_t size = std::strlen(line);
+    (void)::write(fd, line, size);
+    (void)::write(fd, "\n", 1);
+    ::close(fd);
+}
+
 std::atomic<ANativeWindow*> g_window{nullptr};
 std::atomic<uint64_t> g_window_gen{0};  // bumped for every new window
 std::atomic<bool> g_visible{false};
@@ -1311,6 +1323,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_io_github_belmantegu_wonderrecomp_GameAc
 extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* saved, size_t size) {
     g_activity = activity;
     if (activity->internalDataPath) nx::plat::g_internal_dir = activity->internalDataPath;
+    startup_marker("ANativeActivity_onCreate reached");
+    if (activity->externalDataPath)
+        startup_marker((std::string("externalDataPath=") + activity->externalDataPath).c_str());
     if (g_ui_pipe[0] < 0 && pipe2(g_ui_pipe, O_NONBLOCK | O_CLOEXEC) == 0)
         ALooper_addFd(ALooper_forThread(), g_ui_pipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, on_ui_request, nullptr);
     glue_ANativeActivity_onCreate(activity, saved, size);
@@ -1652,6 +1667,7 @@ static bool has_data(const std::string& root) { return access((root + kDataProbe
 
 extern "C" void android_main(android_app* app) {
     using namespace nx::plat;
+    startup_marker("android_main entered");
     g_app = app;
     if (app && app->activity && app->activity->internalDataPath && g_internal_dir.empty()) {
         g_internal_dir = app->activity->internalDataPath;
@@ -1682,7 +1698,15 @@ extern "C" void android_main(android_app* app) {
     }
     // The picked folder wins over the app's own one; else the own one (adb push), else Internal storage/<title>.
     g_root = !chosen.empty() && has_data(chosen) ? chosen : has_data(own) ? own : shared;
+    startup_marker((std::string("android_main selected data root=") + g_root).c_str());
+
+    // Open both reports immediately after selecting the game-data folder. This makes early
+    // startup failures visible even if Vulkan, GPU setup, or the guest thread never starts.
+    const std::string crash_path = g_root + "/crash.txt";
+    g_crash_fd = ::open(crash_path.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600);
+    startup_marker((std::string("crash.txt fd=") + std::to_string(g_crash_fd)).c_str());
     nx::nvn::diagnostic_init();
+    startup_marker("NVN diagnostic initialization returned");
     // config.txt's NX_* lines become environment variables (the NVN layer reads its switches with getenv), without
     // overriding a variable already set. Android defaults: handheld (720p, the lighter GPU load).
     {
@@ -1735,10 +1759,6 @@ extern "C" void android_main(android_app* app) {
     if (app && app->activity)
         ANativeActivity_setWindowFlags(app->activity, flags, 0);
 
-    // Keep a standalone report in the selected game-data folder; nx.log alone may not be
-    // available when Android terminates the process after a native signal.
-    const std::string crash_path = g_root + "/crash.txt";
-    g_crash_fd = ::open(crash_path.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600);
     nx::log("crash report: %s (fd %d)", crash_path.c_str(), g_crash_fd);
 
     struct sigaction sa{};
