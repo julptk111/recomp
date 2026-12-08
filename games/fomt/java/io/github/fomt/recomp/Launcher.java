@@ -3488,6 +3488,7 @@ public class Launcher extends Activity {
             appendLogFile(sb, "nx.log (last 2 MiB)", new File(dataDir(), "nx.log"), 2L * 1024L * 1024L);
             appendLogFile(sb, "nx.log.prev (last 2 MiB)", new File(dataDir(), "nx.log.prev"), 2L * 1024L * 1024L);
             appendLogFile(sb, "crash.txt (last 2 MiB)", new File(dataDir(), "crash.txt"), 2L * 1024L * 1024L);
+            appendLogFile(sb, "nvn_diagnostic.txt (last 2 MiB)", new File(dataDir(), "nvn_diagnostic.txt"), 2L * 1024L * 1024L);
             appendLogFile(sb, "config.txt", new File(dataDir(), "config.txt"), 256L * 1024L);
 
             try (FileWriter fw = new FileWriter(out)) {

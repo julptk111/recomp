@@ -57,6 +57,7 @@
 
 namespace nx::nvn {
 void pipeline_cache_save();
+void diagnostic_init();
 }
 
 #ifndef MAP_FIXED_NOREPLACE
@@ -1681,6 +1682,7 @@ extern "C" void android_main(android_app* app) {
     }
     // The picked folder wins over the app's own one; else the own one (adb push), else Internal storage/<title>.
     g_root = !chosen.empty() && has_data(chosen) ? chosen : has_data(own) ? own : shared;
+    nx::nvn::diagnostic_init();
     // config.txt's NX_* lines become environment variables (the NVN layer reads its switches with getenv), without
     // overriding a variable already set. Android defaults: handheld (720p, the lighter GPU load).
     {

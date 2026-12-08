@@ -10,6 +10,7 @@
 // driver address ("# real"), and a count per proc at exit.
 #include <atomic>
 #include <cstdio>
+#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -28,6 +29,27 @@ constexpr uint32_t kFullCalls = 32;  // calls of one proc traced with their argu
 
 std::mutex g_lock;
 FILE* g_trace_file = nullptr;
+std::mutex g_diag_lock;
+FILE* g_diag_file = nullptr;
+
+void diagnostic_write(const char* format, ...) {
+    std::lock_guard lk(g_diag_lock);
+    if (!g_diag_file) {
+        const std::string path = plat::data_root() + "/nvn_diagnostic.txt";
+        g_diag_file = plat::fopen_utf8(path, "a");
+        if (!g_diag_file) {
+            log("nvn diagnostic: cannot open %s", path.c_str());
+            return;
+        }
+    }
+    char line[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    std::fprintf(g_diag_file, "%s\n", line);
+    std::fflush(g_diag_file);
+}
 std::map<std::string, uint64_t> g_calls;  // proc -> calls
 std::atomic<uint64_t> g_seq{0};
 
@@ -74,7 +96,7 @@ void trace_stub(CPU& c) {
     if (n == 1) log("nvn: first call of %s (lr %s)", name, describe(c.x[30]).c_str());
     // Keep the device-init failure path visible in nx.log; the separate trace file is not always accessible.
     if (std::strcmp(name, "nvnDeviceInitialize") == 0) {
-        log("nvn: nvnDeviceInitialize STUB args dev=%llx builder=%llx flags=%llx a3=%llx a4=%llx a5=%llx lr=%s",
+        diagnostic_write("CALL nvnDeviceInitialize STUB dev=%llx builder=%llx flags=%llx a3=%llx a4=%llx a5=%llx lr=%s",
             (unsigned long long)c.x[0], (unsigned long long)c.x[1], (unsigned long long)c.x[2],
             (unsigned long long)c.x[3], (unsigned long long)c.x[4], (unsigned long long)c.x[5],
             describe(c.x[30]).c_str());
@@ -82,7 +104,7 @@ void trace_stub(CPU& c) {
     // Initialize functions return NVNboolean: false would make the engine give up at the first object.
     c.x[0] = std::strstr(name, "Initialize") ? 1 : 0;
     if (std::strcmp(name, "nvnDeviceInitialize") == 0)
-        log("nvn: nvnDeviceInitialize STUB return=%llu", (unsigned long long)c.x[0]);
+        diagnostic_write("RETURN nvnDeviceInitialize STUB value=%llu", (unsigned long long)c.x[0]);
 }
 
 // Builders, state objects and texture views only store and return fields: the driver's own code serves them.
@@ -98,22 +120,23 @@ uint64_t proc_address(CPU& c, const std::string& name) {
     static const bool note_all = false;  // record every proc's driver address
     if (note_all) nvn::real_proc(c, name.c_str());
     if (hle_lookup(name.c_str())) {
-        if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> registered HLE");
+        if (name == "nvnDeviceInitialize") diagnostic_write("RESOLVE nvnDeviceInitialize -> registered HLE");
         return hle_address(name.c_str());
     }
     if (driver_serves(name)) {
         if (uint64_t real = nvn::real_proc(c, name.c_str())) {
-            if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> SDK driver %s", describe(real).c_str());
+            if (name == "nvnDeviceInitialize") diagnostic_write("RESOLVE nvnDeviceInitialize -> SDK driver %s", describe(real).c_str());
             return real;
         }
     }
-    if (name == "nvnDeviceInitialize") log("nvn: resolve nvnDeviceInitialize -> trace_stub (fallback)");
+    if (name == "nvnDeviceInitialize") diagnostic_write("RESOLVE nvnDeviceInitialize -> trace_stub (fallback)");
     return hle_address_or(name.c_str(), trace_stub);
 }
 
 // PFNNVNGENERICFUNCPROC nvnBootstrapLoader(const char* name)
 void nvn_bootstrap_loader(CPU& c) {
     std::string name = guest_str(c.x[0]);
+    diagnostic_write("BOOTSTRAP request=%s", name.c_str());
     log("nvnBootstrapLoader(%s)", name.c_str());
     {
         std::lock_guard lk(g_lock);
@@ -125,8 +148,11 @@ void nvn_bootstrap_loader(CPU& c) {
 // PFNNVNGENERICFUNCPROC nvnDeviceGetProcAddress(const NVNdevice* device, const char* name)
 void nvn_device_get_proc_address(CPU& c) {
     std::string name = guest_str(c.x[1]);
+    diagnostic_write("GET_PROC device=%llx name=%s", (unsigned long long)c.x[0], name.c_str());
     if (g_trace) log("nvnDeviceGetProcAddress(%llx, %s)", (unsigned long long)c.x[0], name.c_str());
     c.x[0] = proc_address(c, name);
+    if (name == "nvnDeviceInitialize")
+        diagnostic_write("GET_PROC_RESULT nvnDeviceInitialize=%s", describe(c.x[0]).c_str());
 }
 
 }  // namespace
@@ -135,6 +161,25 @@ NX_HLE("nvnBootstrapLoader", nvn_bootstrap_loader);
 NX_HLE("nvnDeviceGetProcAddress", nvn_device_get_proc_address);
 
 namespace nvn {
+
+void diagnostic_init() {
+    {
+        std::lock_guard lk(g_diag_lock);
+        if (g_diag_file) {
+            std::fprintf(g_diag_file, "DIAGNOSTIC_INIT repeated\n");
+            std::fflush(g_diag_file);
+            return;
+        }
+        const std::string path = plat::data_root() + "/nvn_diagnostic.txt";
+        g_diag_file = plat::fopen_utf8(path, "w");
+        if (g_diag_file) {
+            std::fprintf(g_diag_file, "NVN diagnostic started\ndata_root=%s\n", plat::data_root().c_str());
+            std::fflush(g_diag_file);
+        } else {
+            log("nvn diagnostic: cannot create %s", path.c_str());
+        }
+    }
+}
 
 uint64_t guest_call(CPU& c, uint64_t fn, std::initializer_list<uint64_t> args) {
     uint64_t saved[31];
