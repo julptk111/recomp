@@ -1,0 +1,47 @@
+name: build-harness-android
+on:
+  workflow_dispatch:
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --install "ndk;28.2.13676358"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Fetch Ryubing (pinned commit)
+        run: |
+          mkdir -p private/third_party/ryubing
+          curl -fL https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz \
+            | tar -xz -C private/third_party/ryubing --strip-components=1
+      - name: Publish NativeAOT (linux-bionic-arm64)
+        run: |
+          LLVM="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$LLVM/bin:$PATH"
+          export ObjCopyName=llvm-objcopy
+          dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj \
+            -c Release -r linux-bionic-arm64 \
+            -p:PublishAot=true -p:NativeLib=Shared \
+            -p:NxBuildDir=spirv_harness_android \
+            -p:CppCompilerAndLinker=clang \
+            -p:SysRoot="$LLVM/sysroot"
+      - name: Collect
+        run: |
+          f=$(find private/build/spirv_harness_android -name spirv_harness.so | head -1)
+          test -n "$f"
+          mkdir -p out
+          cp "$f" out/libspirvharness.so
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libspirvharness-arm64
+          path: out/libspirvharness.so
