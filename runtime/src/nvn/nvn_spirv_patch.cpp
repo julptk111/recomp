@@ -58,6 +58,12 @@ bool other_pointer_use(const uint32_t* w, uint32_t op, uint32_t len, uint32_t id
 
 // 0 float (as is), 1 unsigned integer bits, 2 signed integer bits.
 uint32_t vertex_int_kind(uint32_t nvn_format) {
+    // Qualcomm Adreno drivers need NVN 32-bit SCALED attributes to preserve the raw
+    // integer bits, matching Maxwell. Other drivers keep the normal float conversion.
+    // NX_ADRENO_VERTEX_COMPAT: unset/"auto" = Adreno only, "1" = force, "0" = disable.
+    static const char* compat_env = std::getenv("NX_ADRENO_VERTEX_COMPAT");
+    static const bool adreno_scaled_compat =
+        compat_env ? compat_env[0] == '1' : is_adreno();
     switch (vk_vertex_format(nvn_format)) {
         case VK_FORMAT_R8_UINT: case VK_FORMAT_R8G8_UINT: case VK_FORMAT_R8G8B8_UINT: case VK_FORMAT_R8G8B8A8_UINT:
         case VK_FORMAT_R16_UINT: case VK_FORMAT_R16G16_UINT: case VK_FORMAT_R16G16B16_UINT:
@@ -69,10 +75,10 @@ uint32_t vertex_int_kind(uint32_t nvn_format) {
             return 2;
         case VK_FORMAT_R32_UINT: case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32B32_UINT:
         case VK_FORMAT_R32G32B32A32_UINT:
-            return nvn_format >= 0x55 && nvn_format <= 0x68 ? 0 : 1;  // 32-bit "scaled" wants the value: keep float
+            return nvn_format >= 0x55 && nvn_format <= 0x68 && !adreno_scaled_compat ? 0 : 1;
         case VK_FORMAT_R32_SINT: case VK_FORMAT_R32G32_SINT: case VK_FORMAT_R32G32B32_SINT:
         case VK_FORMAT_R32G32B32A32_SINT:
-            return nvn_format >= 0x55 && nvn_format <= 0x68 ? 0 : 2;
+            return nvn_format >= 0x55 && nvn_format <= 0x68 && !adreno_scaled_compat ? 0 : 2;
         default: return 0;
     }
 }
