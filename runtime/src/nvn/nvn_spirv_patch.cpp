@@ -2065,9 +2065,13 @@ bool inject_fp16_relaxed_precision_mali(const std::vector<uint32_t>& in, std::ve
         } else if ((op == 128 || op == 130 || op == 132 || op == 134 || op == 135 ||
                     (op >= 137 && op <= 140) || (op >= 170 && op <= 179) || (op >= 194 && op <= 205)) &&
                    len >= 4) {
-            // Int/bitwise ops: pass-through so int->bitcast->float coord chains stay protected.
+            // Int/bitwise ops: pass-through so int->bitcast->float coord/index chains stay protected.
             auto& d = deps[w[2]];
-            for (uint32_t k = 3; k < len; k++) d.push_back(w[k]);
+            for (uint32_t k = 3; k < len; k++) {
+                d.push_back(w[k]);
+                auto tit = type_of.find(w[k]);
+                if (tit != type_of.end() && fp32_types.count(tit->second)) mark_taint(w[k]);
+            }
         }
         i += len;
     }
