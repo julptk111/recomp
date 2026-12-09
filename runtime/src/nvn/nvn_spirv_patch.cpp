@@ -63,7 +63,7 @@ uint32_t vertex_int_kind(uint32_t nvn_format) {
     // NX_ADRENO_VERTEX_COMPAT: unset/"auto" = Adreno only, "1" = force, "0" = disable.
     static const char* compat_env = std::getenv("NX_ADRENO_VERTEX_COMPAT");
     static const bool adreno_scaled_compat =
-        compat_env ? compat_env[0] == '1' : is_adreno();
+        !compat_env || compat_env[0] == 'a' || compat_env[0] == 'A' ? is_adreno() : compat_env[0] == '1';
     switch (vk_vertex_format(nvn_format)) {
         case VK_FORMAT_R8_UINT: case VK_FORMAT_R8G8_UINT: case VK_FORMAT_R8G8B8_UINT: case VK_FORMAT_R8G8B8A8_UINT:
         case VK_FORMAT_R16_UINT: case VK_FORMAT_R16G16_UINT: case VK_FORMAT_R16G16B16_UINT:
