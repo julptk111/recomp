@@ -95,8 +95,14 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
     std::map<uint32_t, size_t> defined_at;               // type id -> word index
     uint32_t f32 = 0;
     size_t first_func = in.size();
+    size_t first_global_var = in.size();
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
+        // SPIR-V requires every global variable to follow all type declarations. New integer
+        // types must therefore be inserted before the first global OpVariable, not merely
+        // before the first vertex input we happen to patch.
+        if (n.op == OpVariable && n.len >= 4 && w[3] != 7)
+            first_global_var = std::min(first_global_var, n.at);
         if (n.op == OpDecorate && n.len >= 4 && w[2] == DecorationLocation) location[w[1]] = w[3];
         else if (n.op == OpTypeInt && n.len == 4) ints[{w[2], w[3]}] = w[1];
         else if (n.op == OpTypeFloat && n.len == 3 && w[2] == 32) f32 = w[1];
@@ -127,7 +133,7 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
     // Input variables to change (scalar float or vec2/vec3/vec4 in StorageInput).
     std::map<uint32_t, uint32_t> patched;    // variable or access chain id -> signedness (0 unsigned, 1 signed)
     std::map<uint32_t, uint32_t> var_count;  // variable id -> component count (1..4)
-    size_t insert_at = first_func;
+    size_t insert_at = first_global_var < first_func ? first_global_var : first_func;
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
         if (n.op != OpVariable || n.len < 4 || w[3] != StorageInput) continue;
@@ -137,7 +143,6 @@ bool patch_int_inputs(const std::vector<uint32_t>& in, const uint8_t kinds[16], 
         if (l == location.end() || l->second >= 16 || !kinds[l->second]) continue;
         patched[w[2]] = kinds[l->second] == 2 ? 1 : 0;
         var_count[w[2]] = pit->second;
-        insert_at = std::min(insert_at, n.at);
     }
     if (patched.empty()) return false;
 
